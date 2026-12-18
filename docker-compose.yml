@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   say-cheese:
     build: .
@@ -11,4 +9,8 @@ services:
       - DATA_DIR=/app/data
       - PORT=7070
       - FRONTEND_DIR=/app/web/dist
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - ADMIN_API_TOKEN=${ADMIN_API_TOKEN:-}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
     restart: unless-stopped

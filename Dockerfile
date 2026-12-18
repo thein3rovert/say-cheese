@@ -7,26 +7,28 @@ COPY web/ ./
 RUN bun run build
 
 # Build stage for backend
-FROM nixos/nix:latest AS backend-builder
+FROM golang:1.26-alpine AS backend-builder
 WORKDIR /app
 
-# Enable Nix experimental features
-RUN echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
+COPY go.mod go.sum ./
+RUN go mod download
 
-COPY flake.nix flake.lock ./
-RUN nix develop --command echo "Nix environment ready"
-COPY . .
-RUN nix develop --command sh -c 'CGO_ENABLED=0 go build -tags "osusergo,netgo,static_build" -ldflags="-w -s -extldflags=-static" -o server ./cmd/server'
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-w -s" -o /out/server ./cmd/server && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-w -s" -o /out/cheese ./cmd/cheese
 
 # Final runtime stage
 FROM debian:bookworm-slim
 WORKDIR /app
 
 # Install ca-certificates for HTTPS
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
-# Copy backend binary
-COPY --from=backend-builder /app/server /app/server
+# Copy backend binaries
+COPY --from=backend-builder /out/server /app/server
+COPY --from=backend-builder /out/cheese /usr/local/bin/cheese
 
 # Copy frontend build
 COPY --from=frontend-builder /app/web/dist /app/web/dist
@@ -37,6 +39,7 @@ RUN mkdir -p /app/data/photos/thumbs
 # Environment variables
 ENV DATA_DIR=/app/data
 ENV PORT=7070
+ENV FRONTEND_DIR=/app/web/dist
 
 # Expose port
 EXPOSE 7070
