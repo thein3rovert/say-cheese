@@ -200,3 +200,51 @@ func TestPhotoCRUDAndBatchTags(t *testing.T) {
 		t.Fatalf("expected 0 tags for deleted photo, got %+v, err=%v", tagsLeft, err)
 	}
 }
+
+func TestReplacePhotoTagsAtomicAndDimensions(t *testing.T) {
+	_, ps := openTestStore(t)
+
+	p := &model.Photo{
+		Filename: "dim.jpg",
+		Path:     "photos/dim.jpg",
+		Width:    6000,
+		Height:   4000,
+	}
+	if err := ps.SavePhoto(p); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ps.GetPhotoByID(p.ID)
+	if err != nil || got == nil {
+		t.Fatalf("GetPhotoByID: %v", err)
+	}
+	if got.Width != 6000 || got.Height != 4000 {
+		t.Errorf("expected 6000x4000, got %dx%d", got.Width, got.Height)
+	}
+
+	tags, err := ps.ReplacePhotoTags(p.ID, []string{"street", "tokyo", "street", "  "})
+	if err != nil {
+		t.Fatalf("ReplacePhotoTags initial: %v", err)
+	}
+	if len(tags) != 2 || tags[0].Name != "street" || tags[1].Name != "tokyo" {
+		t.Fatalf("unexpected tags after initial replace: %+v", tags)
+	}
+
+	// Replace removes old tags and adds new ones atomically
+	tags, err = ps.ReplacePhotoTags(p.ID, []string{"night"})
+	if err != nil {
+		t.Fatalf("ReplacePhotoTags overwrite: %v", err)
+	}
+	if len(tags) != 1 || tags[0].Name != "night" {
+		t.Fatalf("expected only [night], got %+v", tags)
+	}
+
+	// Empty slice clears tags cleanly
+	tags, err = ps.ReplacePhotoTags(p.ID, []string{})
+	if err != nil {
+		t.Fatalf("ReplacePhotoTags clear: %v", err)
+	}
+	if len(tags) != 0 {
+		t.Fatalf("expected 0 tags after clear, got %+v", tags)
+	}
+}

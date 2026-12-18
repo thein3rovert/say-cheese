@@ -130,6 +130,7 @@ func buildMux(photoHandler *handler.PhotoHandler, authMgr *auth.Manager, photosD
 	mux.HandleFunc("GET /api/photos", photoHandler.ListPhotos)
 	mux.HandleFunc("GET /api/photos/search", photoHandler.SearchPhotos)
 	mux.HandleFunc("GET /api/photos/{id}", photoHandler.GetPhoto)
+	mux.HandleFunc("GET /api/tags", photoHandler.ListTags)
 
 	// Protected mutating API routes
 	mux.HandleFunc("POST /api/photos/upload", authMgr.RequireAdmin(photoHandler.UploadPhoto))
@@ -220,10 +221,66 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 		}
 	}
 
-	// Register new files
+	// Register new files and backfill missing dimensions/EXIF on existing rows
 	registered := make(map[string]bool)
 	for _, p := range existing {
 		registered[p.Path] = true
+		if !onDisk[p.Path] {
+			continue
+		}
+		if p.Width == 0 || p.Height == 0 {
+			fullPath := filepath.Join(dataDir, p.Path)
+			if meta, err := service.ExtractMetadata(fullPath); err == nil {
+				updated := false
+				if p.Width == 0 && meta.Width > 0 {
+					p.Width = meta.Width
+					updated = true
+				}
+				if p.Height == 0 && meta.Height > 0 {
+					p.Height = meta.Height
+					updated = true
+				}
+				if p.Camera == "" && meta.Camera != "" {
+					p.Camera = meta.Camera
+					updated = true
+				}
+				if p.Lens == "" && meta.Lens != "" {
+					p.Lens = meta.Lens
+					updated = true
+				}
+				if p.Aperture == "" && meta.Aperture != "" {
+					p.Aperture = meta.Aperture
+					updated = true
+				}
+				if p.ShutterSpeed == "" && meta.ShutterSpeed != "" {
+					p.ShutterSpeed = meta.ShutterSpeed
+					updated = true
+				}
+				if p.ISO == "" && meta.ISO != "" {
+					p.ISO = meta.ISO
+					updated = true
+				}
+				if p.DateTaken == "" && meta.DateTaken != "" {
+					p.DateTaken = meta.DateTaken
+					updated = true
+				}
+				if p.Location == "" && meta.Location != "" {
+					p.Location = meta.Location
+					updated = true
+				}
+				if p.Description == "" && meta.Description != "" {
+					p.Description = meta.Description
+					updated = true
+				}
+				if updated {
+					if err := ps.UpdatePhoto(&p); err != nil {
+						log.Printf("Warning: failed to backfill metadata for %s: %v", p.Filename, err)
+					} else {
+						log.Printf("Backfilled metadata for: %s (%dx%d)", p.Filename, p.Width, p.Height)
+					}
+				}
+			}
+		}
 	}
 
 	for _, entry := range entries {
@@ -243,24 +300,47 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			thumbPath = ""
 		}
 
-		name := entry.Name()
-		if idx := strings.Index(name, "_"); idx > 0 {
-			name = name[idx+1:]
+		meta, err := service.ExtractMetadata(fullPath)
+		if err != nil {
+			log.Printf("Warning: could not extract metadata for %s: %v", entry.Name(), err)
 		}
-		caption := strings.TrimSuffix(name, filepath.Ext(name))
-		caption = strings.ReplaceAll(caption, "-", " ")
-		caption = strings.ReplaceAll(caption, "_", " ")
+
+		caption := meta.Caption
+		if caption == "" {
+			name := entry.Name()
+			if idx := strings.Index(name, "_"); idx > 0 {
+				name = name[idx+1:]
+			}
+			caption = strings.TrimSuffix(name, filepath.Ext(name))
+			caption = strings.ReplaceAll(caption, "-", " ")
+			caption = strings.ReplaceAll(caption, "_", " ")
+		}
 
 		photo := &model.Photo{
 			Filename:      entry.Name(),
 			Path:          relPath,
 			ThumbnailPath: thumbPath,
+			Width:         meta.Width,
+			Height:        meta.Height,
 			Caption:       caption,
+			Description:   meta.Description,
+			Camera:        meta.Camera,
+			Lens:          meta.Lens,
+			Aperture:      meta.Aperture,
+			ShutterSpeed:  meta.ShutterSpeed,
+			ISO:           meta.ISO,
+			Location:      meta.Location,
+			DateTaken:     meta.DateTaken,
 		}
 		if err := ps.SavePhoto(photo); err != nil {
 			log.Printf("Failed to register %s: %v", entry.Name(), err)
 		} else {
-			log.Printf("Registered photo: %s", entry.Name())
+			if len(meta.Tags) > 0 {
+				if _, err := ps.ReplacePhotoTags(photo.ID, meta.Tags); err != nil {
+					log.Printf("Warning: could not attach extracted tags for %s: %v", entry.Name(), err)
+				}
+			}
+			log.Printf("Registered photo: %s (%dx%d)", entry.Name(), photo.Width, photo.Height)
 		}
 	}
 }

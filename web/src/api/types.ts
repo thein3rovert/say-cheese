@@ -8,6 +8,8 @@ export interface Photo {
   filename: string
   path: string
   thumbnail_path: string
+  width: number
+  height: number
   caption: string
   description: string
   camera: string

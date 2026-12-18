@@ -46,6 +46,14 @@ func (svc *PhotoService) AddTags(photoID string, tagNames []string) error {
 	return nil
 }
 
+func (svc *PhotoService) ListTags() ([]model.Tag, error) {
+	return svc.store.ListTags()
+}
+
+func (svc *PhotoService) ReplaceTags(photoID string, tagNames []string) ([]model.Tag, error) {
+	return svc.store.ReplacePhotoTags(photoID, tagNames)
+}
+
 func (svc *PhotoService) Search(query string) ([]model.Photo, error) {
 	if query == "" {
 		return svc.store.ListPhotos()

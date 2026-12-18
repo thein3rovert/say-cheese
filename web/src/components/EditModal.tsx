@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import type { Photo } from '../api/photos'
+import { useTags } from '../api/photos'
+import type { Photo, PhotoUpdatePayload } from '../api/photos'
 import { Combobox } from './Combobox'
 import {
   COMMON_CAMERAS,
@@ -13,7 +14,7 @@ import {
 interface EditModalProps {
   photo: Photo
   onClose: () => void
-  onSave: (photo: Photo) => void
+  onSave: (photo: PhotoUpdatePayload) => void
   isSaving: boolean
   error?: string | null
 }
@@ -30,6 +31,31 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
     location: photo.location || '',
     date_taken: photo.date_taken || '',
   })
+  const [tags, setTags] = useState<string[]>(() => (photo.tags ?? []).map((t) => t.name))
+  const [tagInput, setTagInput] = useState('')
+  const [tagDropdownOpen, setTagDropdownOpen] = useState(false)
+  const { data: existingTags = [] } = useTags()
+
+  const addTag = (raw: string) => {
+    const clean = raw.trim()
+    if (!clean) return
+    if (!tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      setTags((prev) => [...prev, clean])
+    }
+    setTagInput('')
+  }
+
+  const removeTag = (name: string) => {
+    setTags((prev) => prev.filter((t) => t !== name))
+  }
+
+  const suggestedTags = existingTags
+    .map((t) => t.name)
+    .filter(
+      (name) =>
+        !tags.some((t) => t.toLowerCase() === name.toLowerCase()) &&
+        name.toLowerCase().includes(tagInput.trim().toLowerCase()),
+    )
 
   const handleChange = (field: string, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -37,7 +63,10 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onSave({ ...photo, ...form })
+    const finalTags = tagInput.trim()
+      ? Array.from(new Set([...tags, tagInput.trim()]))
+      : tags
+    onSave({ ...photo, ...form, tag_names: finalTags })
   }
 
   useEffect(() => {
@@ -185,6 +214,71 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
                 style={{ ...inputStyle, minHeight: '80px', resize: 'vertical' }}
                 placeholder="Add a description..."
               />
+            </div>
+
+            <div className="relative">
+              <label style={labelStyle}>Tags</label>
+              <div
+                className="flex flex-wrap items-center gap-1.5 rounded-sm border border-white/5 bg-black-raised px-2.5 py-2"
+                style={{ boxShadow: 'var(--shadow-neu-black-inset-sm)' }}
+              >
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/85"
+                  >
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tag)}
+                      aria-label={`Remove ${tag}`}
+                      className="text-white/50 hover:text-white"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={tagInput}
+                  onFocus={() => setTagDropdownOpen(true)}
+                  onBlur={() => window.setTimeout(() => setTagDropdownOpen(false), 120)}
+                  onChange={(e) => {
+                    setTagInput(e.target.value)
+                    setTagDropdownOpen(true)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault()
+                      addTag(tagInput)
+                    } else if (e.key === 'Backspace' && tagInput === '' && tags.length > 0) {
+                      removeTag(tags[tags.length - 1])
+                    }
+                  }}
+                  placeholder={tags.length === 0 ? 'Add tags (press Enter)...' : 'Add tag...'}
+                  className="min-w-[120px] flex-1 bg-transparent text-sm text-white/90 placeholder:text-white/30 focus:outline-none"
+                />
+              </div>
+              {tagDropdownOpen && suggestedTags.length > 0 && (
+                <div
+                  className="absolute z-50 mt-1 max-h-40 w-full overflow-auto rounded-sm bg-black-surface py-1"
+                  style={{ boxShadow: 'var(--shadow-overlay-md)' }}
+                >
+                  {suggestedTags.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        addTag(suggestion)
+                      }}
+                      className="block w-full px-3 py-1.5 text-left text-xs text-white/80 hover:bg-white/5 hover:text-white"
+                    >
+                      #{suggestion}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

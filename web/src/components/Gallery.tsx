@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import { usePhotos, usePhotoSearch, useDeletePhoto, useUpdatePhoto } from '../api/photos'
-import type { Photo, Tag } from '../api/photos'
+import type { Photo, PhotoUpdatePayload, Tag } from '../api/photos'
 import { Lightbox } from './Lightbox'
 import { EditModal } from './EditModal'
 
@@ -15,6 +15,7 @@ interface GalleryProps {
 export default function Gallery({ isAdmin = false }: GalleryProps) {
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [activeTag, setActiveTag] = useState<string | null>(null)
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null)
   const [editingPhoto, setEditingPhoto] = useState<Photo | null>(null)
 
@@ -30,15 +31,24 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
     return () => window.clearTimeout(timer)
   }, [query])
 
+  const effectiveSearch = activeTag ? `tags:${activeTag}` : debouncedQuery
+
   const allQuery = usePhotos()
-  const searchQuery = usePhotoSearch(debouncedQuery)
+  const searchQuery = usePhotoSearch(effectiveSearch)
   const deletePhoto = useDeletePhoto()
   const updatePhoto = useUpdatePhoto()
 
-  const activeQuery = debouncedQuery ? searchQuery : allQuery
-  const photos = debouncedQuery ? searchQuery.data?.photos : allQuery.data
+  const activeQuery = effectiveSearch ? searchQuery : allQuery
+  const photos = effectiveSearch ? searchQuery.data?.photos : allQuery.data
   const isLoading = activeQuery.isLoading
   const isError = activeQuery.isError
+
+  const handleTagClick = useCallback((tagName: string) => {
+    setActiveTag(tagName)
+    setQuery('')
+    setDebouncedQuery('')
+    setSelectedPhoto(null)
+  }, [])
 
   const handlePhotoClick = useCallback((photo: Photo) => {
     deletePhoto.reset()
@@ -69,7 +79,7 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
     })
   }, [deletePhoto])
 
-  const handleSave = useCallback((photo: Photo) => {
+  const handleSave = useCallback((photo: PhotoUpdatePayload) => {
     updatePhoto.mutate(photo, {
       onSuccess: () => {
         setEditingPhoto(null)
@@ -79,8 +89,9 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
 
   return (
     <div style={{ padding: 0, margin: 0 }}>
-      {/* Search bar */}
+      {/* Search bar & active tag filter */}
       <div
+        className="flex flex-wrap items-center gap-3"
         style={{
           marginBottom: 'var(--spacing-4)',
           paddingLeft: 'var(--photo-grid-padding-x)',
@@ -92,7 +103,10 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
           type="text"
           placeholder="Search photos..."
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            if (activeTag) setActiveTag(null)
+            setQuery(e.target.value)
+          }}
           className="w-full max-w-md border border-white/5 bg-black-surface text-sm text-white/90 shadow-(--shadow-neu-black-inset) placeholder:text-white/30 focus:border-white/10 focus:outline-none focus:shadow-(--shadow-neu-black-active)"
           style={{
             paddingLeft: 'var(--spacing-4)',
@@ -102,6 +116,19 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
             borderRadius: 'var(--radius-xs)',
           }}
         />
+        {activeTag && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black-surface px-3 py-1.5 text-xs text-white/85">
+            <span>Tag: #{activeTag}</span>
+            <button
+              type="button"
+              onClick={() => setActiveTag(null)}
+              aria-label="Clear tag filter"
+              className="text-white/50 hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        )}
       </div>
 
       {isLoading && (
@@ -172,12 +199,17 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
                 {photo.tags && photo.tags.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {photo.tags.map((tag: Tag) => (
-                      <span
+                      <button
                         key={tag.id}
-                        className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/70"
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleTagClick(tag.name)
+                        }}
+                        className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/75 transition-colors hover:bg-white/20 hover:text-white"
                       >
-                        {tag.name}
-                      </span>
+                        #{tag.name}
+                      </button>
                     ))}
                   </div>
                 )}
@@ -200,6 +232,7 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
           onClose={handleCloseLightbox}
           onDelete={isAdmin ? handleDelete : undefined}
           onEdit={isAdmin ? handleEdit : undefined}
+          onTagClick={handleTagClick}
           isAdmin={isAdmin}
           isDeleting={deletePhoto.isPending}
           deleteError={

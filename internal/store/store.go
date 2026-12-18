@@ -10,6 +10,7 @@ type Store interface {
 	DeletePhoto(id string) error
 	SaveTag(name string) (int64, error)
 	AddTagToPhoto(photoID string, tagID int64) error
+	ReplacePhotoTags(photoID string, tagNames []string) ([]model.Tag, error)
 	ListTags() ([]model.Tag, error)
 	GetPhotoTags(photoID string) ([]model.Tag, error)
 	SearchPhotos(query string) ([]model.Photo, error)

@@ -100,6 +100,29 @@ func (h *PhotoHandler) GetPhoto(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, photo)
 }
 
+type photoUpdateRequest struct {
+	Caption      string       `json:"caption"`
+	Description  string       `json:"description"`
+	Camera       string       `json:"camera"`
+	Lens         string       `json:"lens"`
+	Aperture     string       `json:"aperture"`
+	ShutterSpeed string       `json:"shutter_speed"`
+	ISO          string       `json:"iso"`
+	Location     string       `json:"location"`
+	DateTaken    string       `json:"date_taken"`
+	TagNames     *[]string    `json:"tag_names,omitempty"`
+	Tags         *[]model.Tag `json:"tags,omitempty"`
+}
+
+func (h *PhotoHandler) ListTags(w http.ResponseWriter, r *http.Request) {
+	tags, err := h.svc.ListTags()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "failed to list tags")
+		return
+	}
+	respondJSON(w, http.StatusOK, tags)
+}
+
 func (h *PhotoHandler) UpdatePhoto(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -118,7 +141,7 @@ func (h *PhotoHandler) UpdatePhoto(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse JSON body
-	var update model.Photo
+	var update photoUpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid JSON body")
 		return
@@ -138,6 +161,27 @@ func (h *PhotoHandler) UpdatePhoto(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.UpdatePhoto(photo); err != nil {
 		respondError(w, http.StatusInternalServerError, "failed to update photo")
 		return
+	}
+
+	// Atomically update tags when provided in the request
+	if update.TagNames != nil {
+		tags, err := h.svc.ReplaceTags(photo.ID, *update.TagNames)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "failed to update photo tags")
+			return
+		}
+		photo.Tags = tags
+	} else if update.Tags != nil {
+		names := make([]string, 0, len(*update.Tags))
+		for _, t := range *update.Tags {
+			names = append(names, t.Name)
+		}
+		tags, err := h.svc.ReplaceTags(photo.ID, names)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "failed to update photo tags")
+			return
+		}
+		photo.Tags = tags
 	}
 
 	respondJSON(w, http.StatusOK, photo)
@@ -232,11 +276,34 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		thumbPath = "" // Continue without thumbnail
 	}
 
+	// Auto-extract EXIF, IPTC, XMP, and image dimensions; allow explicit form overrides
+	meta, err := service.ExtractMetadata(savePath)
+	if err != nil {
+		log.Printf("Warning: metadata extraction failed for %s: %v", safeName, err)
+	}
+
+	override := func(formKey, fallback string) string {
+		if v := strings.TrimSpace(r.FormValue(formKey)); v != "" {
+			return v
+		}
+		return fallback
+	}
+
 	photo := &model.Photo{
 		Filename:      safeName,
 		Path:          filepath.Join("photos", filename),
 		ThumbnailPath: thumbPath,
-		Caption:       r.FormValue("caption"),
+		Width:         meta.Width,
+		Height:        meta.Height,
+		Caption:       override("caption", meta.Caption),
+		Description:   override("description", meta.Description),
+		Camera:        override("camera", meta.Camera),
+		Lens:          override("lens", meta.Lens),
+		Aperture:      override("aperture", meta.Aperture),
+		ShutterSpeed:  override("shutter_speed", meta.ShutterSpeed),
+		ISO:           override("iso", meta.ISO),
+		Location:      override("location", meta.Location),
+		DateTaken:     override("date_taken", meta.DateTaken),
 		Tags:          []model.Tag{},
 	}
 
@@ -249,14 +316,32 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tagsValue := r.FormValue("tags")
-	if tagsValue != "" {
-		if err := h.svc.AddTags(photo.ID, strings.Fields(tagsValue)); err != nil {
+	allTags := append([]string{}, meta.Tags...)
+	if tagsValue := r.FormValue("tags"); tagsValue != "" {
+		allTags = append(allTags, parseTagList(tagsValue)...)
+	}
+	if len(allTags) > 0 {
+		tags, err := h.svc.ReplaceTags(photo.ID, allTags)
+		if err != nil {
 			log.Printf("Warning: failed to attach tags to %s: %v", photo.ID, err)
+		} else {
+			photo.Tags = tags
 		}
 	}
 
 	respondJSON(w, http.StatusCreated, photo)
+}
+
+func parseTagList(raw string) []string {
+	var out []string
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\t' || r == ' '
+	}) {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func (h *PhotoHandler) DeletePhoto(w http.ResponseWriter, r *http.Request) {

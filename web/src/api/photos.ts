@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { Photo } from './types'
+import type { Photo, Tag } from './types'
 
 export type { Photo } from './types'
 export type { Tag } from './types'
@@ -9,6 +9,12 @@ const API_BASE = '' // proxied via vite
 async function fetchPhotos(): Promise<Photo[]> {
   const res = await fetch(`${API_BASE}/api/photos`)
   if (!res.ok) throw new Error('Failed to fetch photos')
+  return res.json()
+}
+
+async function fetchTags(): Promise<Tag[]> {
+  const res = await fetch(`${API_BASE}/api/tags`)
+  if (!res.ok) throw new Error('Failed to fetch tags')
   return res.json()
 }
 
@@ -41,6 +47,13 @@ export function usePhotos() {
   })
 }
 
+export function useTags() {
+  return useQuery({
+    queryKey: ['tags'],
+    queryFn: fetchTags,
+  })
+}
+
 export function usePhotoSearch(query: string) {
   return useQuery({
     queryKey: ['photos', 'search', query],
@@ -60,7 +73,9 @@ async function deletePhoto(id: string): Promise<void> {
   }
 }
 
-async function updatePhoto(photo: Photo): Promise<Photo> {
+export type PhotoUpdatePayload = Photo & { tag_names?: string[] }
+
+async function updatePhoto(photo: PhotoUpdatePayload): Promise<Photo> {
   const res = await fetch(`${API_BASE}/api/photos/${photo.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -80,6 +95,7 @@ export function useUploadPhoto() {
     mutationFn: uploadPhoto,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['photos'] })
+      queryClient.invalidateQueries({ queryKey: ['tags'] })
     },
   })
 }
@@ -90,6 +106,7 @@ export function useDeletePhoto() {
     mutationFn: deletePhoto,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['photos'] })
+      queryClient.invalidateQueries({ queryKey: ['tags'] })
     },
   })
 }
@@ -100,6 +117,7 @@ export function useUpdatePhoto() {
     mutationFn: updatePhoto,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['photos'] })
+      queryClient.invalidateQueries({ queryKey: ['tags'] })
     },
   })
 }

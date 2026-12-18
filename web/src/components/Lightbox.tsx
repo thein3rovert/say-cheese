@@ -10,6 +10,7 @@ interface LightboxProps {
   onClose: () => void
   onDelete?: (id: string) => void
   onEdit?: (photo: Photo) => void
+  onTagClick?: (tagName: string) => void
   isAdmin?: boolean
   isDeleting?: boolean
   deleteError?: string | null
@@ -20,6 +21,7 @@ export function Lightbox({
   onClose,
   onDelete,
   onEdit,
+  onTagClick,
   isAdmin = false,
   isDeleting = false,
   deleteError = null,
@@ -200,9 +202,11 @@ export function Lightbox({
             {photo.tags && photo.tags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {photo.tags.map((tag) => (
-                  <span
+                  <button
                     key={tag.id}
-                    className="text-xs text-white/70"
+                    type="button"
+                    onClick={() => onTagClick?.(tag.name)}
+                    className="text-xs text-white/75 transition-colors hover:bg-white/20 hover:text-white"
                     style={{
                       paddingLeft: 'var(--spacing-2)',
                       paddingRight: 'var(--spacing-2)',
@@ -212,8 +216,8 @@ export function Lightbox({
                       backgroundColor: 'rgba(255,255,255,0.1)',
                     }}
                   >
-                    {tag.name}
-                  </span>
+                    #{tag.name}
+                  </button>
                 ))}
               </div>
             )}
