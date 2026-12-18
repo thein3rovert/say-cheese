@@ -1,6 +1,8 @@
 import { useRef } from 'react'
 import Gallery from './components/Gallery'
+import { AdminLogin } from './components/AdminLogin'
 import { useUploadPhoto } from './api/photos'
+import { useAuthStatus, useLogout } from './api/auth'
 
 interface AppProps {
   isAdmin?: boolean
@@ -9,6 +11,21 @@ interface AppProps {
 export default function App({ isAdmin = false }: AppProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const upload = useUploadPhoto()
+  const authQuery = useAuthStatus(isAdmin)
+  const logout = useLogout()
+
+  if (isAdmin) {
+    if (authQuery.isLoading) {
+      return (
+        <div className="flex min-h-screen w-full items-center justify-center bg-black-base text-sm text-white/40">
+          Checking session...
+        </div>
+      )
+    }
+    if (!authQuery.data?.authenticated) {
+      return <AdminLogin configured={authQuery.data?.configured ?? true} />
+    }
+  }
 
   const handleUploadClick = () => {
     fileInputRef.current?.click()
@@ -55,21 +72,40 @@ export default function App({ isAdmin = false }: AppProps) {
           </h1>
           <div className="flex gap-4">
             {isAdmin && (
-              <button
-                onClick={handleUploadClick}
-                className="p-2 text-white/60 transition hover:text-white/90"
-                style={{
-                  borderRadius: 'var(--radius-xs)',
-                  boxShadow: 'var(--shadow-neu-black-inset)',
-                  background: 'var(--color-black-base)',
-                }}
-                aria-label="Upload"
-                disabled={upload.isPending}
-              >
-                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                </svg>
-              </button>
+              <>
+                <button
+                  onClick={handleUploadClick}
+                  className="p-2 text-white/60 transition hover:text-white/90"
+                  style={{
+                    borderRadius: 'var(--radius-xs)',
+                    boxShadow: 'var(--shadow-neu-black-inset)',
+                    background: 'var(--color-black-base)',
+                  }}
+                  aria-label="Upload"
+                  title="Upload photo"
+                  disabled={upload.isPending}
+                >
+                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => logout.mutate()}
+                  className="p-2 text-white/60 transition hover:text-white/90"
+                  style={{
+                    borderRadius: 'var(--radius-xs)',
+                    boxShadow: 'var(--shadow-neu-black-inset)',
+                    background: 'var(--color-black-base)',
+                  }}
+                  aria-label="Log out"
+                  title="Log out"
+                  disabled={logout.isPending}
+                >
+                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                  </svg>
+                </button>
+              </>
             )}
             <button
               className="p-2 text-white/60 transition hover:text-white/90"

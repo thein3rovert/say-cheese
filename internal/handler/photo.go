@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,22 +12,64 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/thein3rovert/gallery/internal/model"
 	"github.com/thein3rovert/gallery/internal/service"
 )
 
+const defaultMaxUploadBytes int64 = 50 << 20 // 50 MB
+
+var allowedImageMIME = map[string]string{
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/gif":  ".gif",
+	"image/webp": ".webp",
+}
+
 // PhotoHandler wires HTTP to the photo service.
 type PhotoHandler struct {
-	svc     *service.PhotoService
-	dataDir string
+	svc            *service.PhotoService
+	dataDir        string
+	maxUploadBytes int64
 }
 
 func NewPhotoHandler(svc *service.PhotoService, dataDir string) *PhotoHandler {
 	if dataDir == "" {
 		dataDir = "./data"
 	}
-	return &PhotoHandler{svc: svc, dataDir: dataDir}
+	return &PhotoHandler{
+		svc:            svc,
+		dataDir:        dataDir,
+		maxUploadBytes: defaultMaxUploadBytes,
+	}
+}
+
+// sanitizeFilename strips any directory components (both / and \) and unsafe characters.
+func sanitizeFilename(raw string) string {
+	normalized := strings.ReplaceAll(raw, "\\", "/")
+	base := filepath.Base(normalized)
+	if base == "." || base == "/" || base == ".." {
+		return "photo"
+	}
+
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+		case r == '.' || r == '-' || r == '_' || r == ' ' || r == '(' || r == ')':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('_')
+		}
+	}
+
+	cleaned := strings.TrimSpace(strings.TrimLeft(b.String(), "."))
+	if cleaned == "" {
+		return "photo"
+	}
+	return cleaned
 }
 
 func (h *PhotoHandler) ListPhotos(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +144,18 @@ func (h *PhotoHandler) UpdatePhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
+	maxBytes := h.maxUploadBytes
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxUploadBytes
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			respondError(w, http.StatusRequestEntityTooLarge, "uploaded file exceeds maximum size limit")
+			return
+		}
 		respondError(w, http.StatusBadRequest, "failed to parse form")
 		return
 	}
@@ -112,15 +167,45 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	photosDir := filepath.Join(h.dataDir, "photos")
+	// Inspect magic bytes to verify the upload is a supported image
+	sniff := make([]byte, 512)
+	n, err := file.Read(sniff)
+	if err != nil && !errors.Is(err, io.EOF) {
+		respondError(w, http.StatusBadRequest, "could not read uploaded file")
+		return
+	}
+	sniff = sniff[:n]
+	detectedMIME := http.DetectContentType(sniff)
+	fallbackExt, ok := allowedImageMIME[detectedMIME]
+	if !ok {
+		respondError(w, http.StatusUnsupportedMediaType, "unsupported file type: only JPEG, PNG, GIF, and WebP images are allowed")
+		return
+	}
 
+	photosDir := filepath.Join(h.dataDir, "photos")
 	if err := os.MkdirAll(photosDir, 0755); err != nil {
 		respondError(w, http.StatusInternalServerError, "could not create photos directory")
 		return
 	}
 
-	filename := fmt.Sprintf("%d_%s", time.Now().UnixNano(), header.Filename)
+	safeName := sanitizeFilename(header.Filename)
+	if filepath.Ext(safeName) == "" {
+		safeName += fallbackExt
+	}
+	filename := fmt.Sprintf("%d_%s", time.Now().UnixNano(), safeName)
 	savePath := filepath.Join(photosDir, filename)
+
+	// Belt-and-suspenders containment check
+	absPhotosDir, err := filepath.Abs(photosDir)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "invalid photos directory")
+		return
+	}
+	absSavePath, err := filepath.Abs(savePath)
+	if err != nil || !strings.HasPrefix(absSavePath, absPhotosDir+string(os.PathSeparator)) {
+		respondError(w, http.StatusBadRequest, "invalid filename")
+		return
+	}
 
 	destination, err := os.Create(savePath)
 	if err != nil {
@@ -128,7 +213,7 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := io.Copy(destination, file); err != nil {
+	if _, err := io.Copy(destination, io.MultiReader(bytes.NewReader(sniff), file)); err != nil {
 		_ = destination.Close()
 		_ = os.Remove(savePath)
 		respondError(w, http.StatusInternalServerError, "could not write file")
@@ -148,7 +233,7 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 
 	photo := &model.Photo{
-		Filename:      header.Filename,
+		Filename:      safeName,
 		Path:          filepath.Join("photos", filename),
 		ThumbnailPath: thumbPath,
 		Caption:       r.FormValue("caption"),

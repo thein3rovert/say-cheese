@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/thein3rovert/gallery/internal/auth"
+	"github.com/thein3rovert/gallery/internal/handler"
+	"github.com/thein3rovert/gallery/internal/service"
 	"github.com/thein3rovert/gallery/internal/store"
 )
 
@@ -72,5 +78,63 @@ func TestScanPhotosGeneratesThumbnailsAndCleansOrphans(t *testing.T) {
 	}
 	if _, err := os.Stat(thumbFull); !os.IsNotExist(err) {
 		t.Fatalf("expected orphaned thumbnail to be deleted, stat err=%v", err)
+	}
+}
+
+func TestMuxProtectsMutatingRoutesWithAuth(t *testing.T) {
+	dataDir := t.TempDir()
+	photosDir := filepath.Join(dataDir, "photos")
+	if err := os.MkdirAll(photosDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	sqlStore, err := store.NewSQLiteStore(filepath.Join(dataDir, "gallery.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlStore.Close()
+
+	ps := store.NewPhotoStore(sqlStore.DB())
+	svc := service.NewPhotoService(ps)
+	h := handler.NewPhotoHandler(svc, dataDir)
+	authMgr, err := auth.NewManager(auth.Config{
+		AdminPassword: "secret",
+		APIToken:      "token-xyz",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := buildMux(h, authMgr, photosDir, t.TempDir())
+
+	// Public GET /api/photos works without auth
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/photos", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET /api/photos, got %d", rec.Code)
+	}
+
+	// Mutating endpoints reject unauthenticated requests with 401
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/photos/upload"},
+		{http.MethodPut, "/api/photos/abc"},
+		{http.MethodDelete, "/api/photos/abc"},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{}`)))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s without auth: expected 401, got %d", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	// Bearer token passes auth middleware on PUT /api/photos/abc (reaching 404 not found)
+	req := httptest.NewRequest(http.MethodPut, "/api/photos/abc", bytes.NewBufferString(`{}`))
+	req.Header.Set("Authorization", "Bearer token-xyz")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expected Bearer token to pass auth (404 not found), got %d", rec.Code)
 	}
 }

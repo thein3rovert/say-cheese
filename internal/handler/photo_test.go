@@ -145,3 +145,71 @@ func TestRespondJSONMarshalErrorDoesNotDoubleWriteHeader(t *testing.T) {
 		t.Errorf("expected application/json, got %q", rec.Header().Get("Content-Type"))
 	}
 }
+
+func TestSanitizeFilenamePreventsPathTraversal(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"../../etc/passwd.jpg", "passwd.jpg"},
+		{`..\..\evil.jpg`, "evil.jpg"},
+		{"/absolute/path/shot (1).jpg", "shot (1).jpg"},
+		{"...hidden.png", "hidden.png"},
+		{"..", "photo"},
+		{"", "photo"},
+	}
+	for _, tc := range cases {
+		if got := sanitizeFilename(tc.in); got != tc.want {
+			t.Errorf("sanitizeFilename(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestUploadPhotoRejectsNonImageAndOversizedFiles(t *testing.T) {
+	dataDir := t.TempDir()
+	sqlStore, err := store.NewSQLiteStore(filepath.Join(dataDir, "gallery.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlStore.Close()
+
+	svc := service.NewPhotoService(store.NewPhotoStore(sqlStore.DB()))
+	h := NewPhotoHandler(svc, dataDir)
+	h.maxUploadBytes = 1024 // 1 KB cap for size test
+
+	// 1. Disguised HTML payload with .jpg extension rejected with 415
+	var htmlBody bytes.Buffer
+	mw := multipart.NewWriter(&htmlBody)
+	part, err := mw.CreateFormFile("photo", "../../evil.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("<html><script>alert(1)</script></html>"))
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/photos/upload", &htmlBody)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.UploadPhoto(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 for disguised HTML upload, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Oversized upload rejected with 413
+	var bigBody bytes.Buffer
+	mw2 := multipart.NewWriter(&bigBody)
+	part2, err := mw2.CreateFormFile("photo", "huge.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part2.Write(bytes.Repeat([]byte("A"), 2048))
+	_ = mw2.Close()
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/photos/upload", &bigBody)
+	req2.Header.Set("Content-Type", mw2.FormDataContentType())
+	rec2 := httptest.NewRecorder()
+	h.UploadPhoto(rec2, req2)
+	if rec2.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized upload, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+}

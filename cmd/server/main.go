@@ -1,12 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
+	"github.com/thein3rovert/gallery/internal/auth"
 	"github.com/thein3rovert/gallery/internal/handler"
 	"github.com/thein3rovert/gallery/internal/middleware"
 	"github.com/thein3rovert/gallery/internal/model"
@@ -44,10 +50,24 @@ func main() {
 	// Auto-scan photos directory on startup
 	scanPhotos(photoStore, dataDir, photosDir)
 
-	// ── Service layer ──
-	photoService := service.NewPhotoService(photoStore)
+	// ── Auth layer ──
+	authMgr, err := auth.NewManager(auth.Config{
+		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
+		APIToken:      os.Getenv("ADMIN_API_TOKEN"),
+		SessionSecret: os.Getenv("SESSION_SECRET"),
+	})
+	if err != nil {
+		log.Fatalf("Failed to initialise auth manager: %v", err)
+	}
+	if !authMgr.IsPasswordConfigured() {
+		log.Println("Warning: ADMIN_PASSWORD is not set — /admin login is disabled until configured")
+	}
+	if !authMgr.IsTokenConfigured() {
+		log.Println("Info: ADMIN_API_TOKEN is not set — Bearer token CLI auth is disabled")
+	}
 
-	// ── Handler layer ──
+	// ── Service & Handler layer ──
+	photoService := service.NewPhotoService(photoStore)
 	photoHandler := handler.NewPhotoHandler(photoService, dataDir)
 
 	port := os.Getenv("PORT")
@@ -55,17 +75,68 @@ func main() {
 		port = "7070"
 	}
 
+	frontendDir := os.Getenv("FRONTEND_DIR")
+	if frontendDir == "" {
+		frontendDir = "./web/dist"
+	}
+
+	mux := buildMux(photoHandler, authMgr, photosDir, frontendDir)
+
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           middleware.CORS(middleware.CustomLogger(mux)),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Printf("Gallery server starting on http://localhost:%s", port)
+		log.Printf("Data directory: %s", dataDir)
+		log.Printf("Frontend directory: %s", frontendDir)
+		log.Printf("API: http://localhost:%s/api/photos", port)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server error: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	log.Println("Shutting down server gracefully...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("Graceful shutdown error: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		log.Printf("Database close error: %v", err)
+	}
+	log.Println("Server stopped cleanly")
+}
+
+func buildMux(photoHandler *handler.PhotoHandler, authMgr *auth.Manager, photosDir string, frontendDir string) *http.ServeMux {
 	mux := http.NewServeMux()
 
-	// API routes (Go 1.22+ pattern syntax)
+	// Auth routes
+	mux.HandleFunc("POST /api/auth/login", authMgr.HandleLogin)
+	mux.HandleFunc("POST /api/auth/logout", authMgr.HandleLogout)
+	mux.HandleFunc("GET /api/auth/me", authMgr.HandleMe)
+
+	// Public read API routes
 	mux.HandleFunc("GET /api/photos", photoHandler.ListPhotos)
 	mux.HandleFunc("GET /api/photos/search", photoHandler.SearchPhotos)
-	mux.HandleFunc("POST /api/photos/upload", photoHandler.UploadPhoto)
 	mux.HandleFunc("GET /api/photos/{id}", photoHandler.GetPhoto)
-	mux.HandleFunc("PUT /api/photos/{id}", photoHandler.UpdatePhoto)
-	mux.HandleFunc("DELETE /api/photos/{id}", photoHandler.DeletePhoto)
 
-	// Static file server for photos (with cache-busting headers)
+	// Protected mutating API routes
+	mux.HandleFunc("POST /api/photos/upload", authMgr.RequireAdmin(photoHandler.UploadPhoto))
+	mux.HandleFunc("PUT /api/photos/{id}", authMgr.RequireAdmin(photoHandler.UpdatePhoto))
+	mux.HandleFunc("DELETE /api/photos/{id}", authMgr.RequireAdmin(photoHandler.DeletePhoto))
+
+	// Static file server for photos
 	photoServer := http.StripPrefix("/photos/", http.FileServer(http.Dir(photosDir)))
 	mux.HandleFunc("/photos/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -77,45 +148,33 @@ func main() {
 	// Health check
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	// Serve frontend static files
-	frontendDir := os.Getenv("FRONTEND_DIR")
-	if frontendDir == "" {
-		frontendDir = "./web/dist"
-	}
-	
-	// Create file server for static assets
+	// Serve frontend static files and SPA routing safely
+	absFrontendDir, _ := filepath.Abs(frontendDir)
 	fs := http.FileServer(http.Dir(frontendDir))
-	
-	// Serve static assets and SPA routing
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		// If it's an API or photos request, let it fall through
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/photos/") {
 			http.NotFound(w, r)
 			return
 		}
-		
-		// Check if the requested file exists
-		path := filepath.Join(frontendDir, r.URL.Path)
-		if _, err := os.Stat(path); err == nil {
-			// File exists, serve it
-			fs.ServeHTTP(w, r)
-			return
+
+		cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+		if cleanPath != "." && cleanPath != "" {
+			fullPath := filepath.Join(absFrontendDir, cleanPath)
+			if strings.HasPrefix(fullPath, absFrontendDir+string(os.PathSeparator)) {
+				if info, err := os.Stat(fullPath); err == nil && !info.IsDir() {
+					fs.ServeHTTP(w, r)
+					return
+				}
+			}
 		}
-		
-		// File doesn't exist, serve index.html for SPA routing
+
 		http.ServeFile(w, r, filepath.Join(frontendDir, "index.html"))
 	})
 
-	log.Printf("Gallery server starting on http://localhost:%s", port)
-	log.Printf("Data directory: %s", dataDir)
-	log.Printf("Frontend directory: %s", frontendDir)
-	log.Printf("API: http://localhost:%s/api/photos", port)
-	if err := http.ListenAndServe(":"+port, middleware.CORS(middleware.CustomLogger(mux))); err != nil {
-		log.Fatal(err)
-	}
+	return mux
 }
 
 // scanPhotos walks the photos directory, registers new files, and removes orphaned DB entries

@@ -24,9 +24,13 @@ async function uploadPhoto(file: File): Promise<Photo> {
 
   const res = await fetch(`${API_BASE}/api/photos/upload`, {
     method: 'POST',
+    credentials: 'include',
     body: formData,
   })
-  if (!res.ok) throw new Error('Failed to upload photo')
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || 'Failed to upload photo')
+  }
   return res.json()
 }
 
@@ -48,17 +52,25 @@ export function usePhotoSearch(query: string) {
 async function deletePhoto(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/photos/${id}`, {
     method: 'DELETE',
+    credentials: 'include',
   })
-  if (!res.ok) throw new Error('Failed to delete photo')
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || 'Failed to delete photo')
+  }
 }
 
 async function updatePhoto(photo: Photo): Promise<Photo> {
   const res = await fetch(`${API_BASE}/api/photos/${photo.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(photo),
   })
-  if (!res.ok) throw new Error('Failed to update photo')
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || 'Failed to update photo')
+  }
   return res.json()
 }
 
