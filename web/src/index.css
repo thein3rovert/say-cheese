@@ -4,8 +4,8 @@
 
 @keyframes lightbox-frame-in {
   from {
-    opacity: 0.45;
-    transform: scale(0.982);
+    opacity: 0;
+    transform: scale(0.975);
   }
   to {
     opacity: 1;
@@ -13,12 +13,106 @@
   }
 }
 
+@keyframes lightbox-slide-in-next {
+  from {
+    opacity: 0;
+    transform: translate3d(52px, 0, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lightbox-slide-in-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-52px, 0, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lightbox-slide-out-next {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-52px, 0, 0) scale(0.975);
+  }
+}
+
+@keyframes lightbox-slide-out-prev {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(52px, 0, 0) scale(0.975);
+  }
+}
+
+@keyframes lightbox-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+@keyframes lightbox-meta-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .animate-lightbox-frame {
-  animation: lightbox-frame-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lightbox-frame-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-lightbox-in-next {
+  animation: lightbox-slide-in-next 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-lightbox-in-prev {
+  animation: lightbox-slide-in-prev 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-lightbox-out-next {
+  animation: lightbox-slide-out-next 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-lightbox-out-prev {
+  animation: lightbox-slide-out-prev 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-lightbox-backdrop {
+  animation: lightbox-backdrop-in 480ms ease-out both;
+}
+
+.animate-lightbox-meta {
+  animation: lightbox-meta-in 240ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-lightbox-frame {
+  .animate-lightbox-frame,
+  .animate-lightbox-in-next,
+  .animate-lightbox-in-prev,
+  .animate-lightbox-out-next,
+  .animate-lightbox-out-prev,
+  .animate-lightbox-backdrop,
+  .animate-lightbox-meta {
     animation: none;
   }
 }

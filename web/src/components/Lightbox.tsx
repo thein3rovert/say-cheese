@@ -5,6 +5,19 @@ function photoUrl(path: string) {
   return `/${path}`
 }
 
+function getStageFrameStyle(photo: Photo): React.CSSProperties | undefined {
+  if (photo.width > 0 && photo.height > 0) {
+    return {
+      aspectRatio: `${photo.width} / ${photo.height}`,
+      width: `min(92vw, calc(75vh * ${photo.width} / ${photo.height}))`,
+      maxHeight: '75vh',
+    }
+  }
+  return undefined
+}
+
+type NavDirection = 'initial' | 'next' | 'prev'
+
 interface LightboxProps {
   photos: Photo[]
   currentIndex: number
@@ -36,12 +49,36 @@ export function Lightbox({
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [fullLoaded, setFullLoaded] = useState(false)
   const [showInfo, setShowInfo] = useState(true)
+  const [navDir, setNavDir] = useState<NavDirection>('initial')
+  const [outgoingPhoto, setOutgoingPhoto] = useState<Photo | null>(null)
+  const [backdropPhoto, setBackdropPhoto] = useState<Photo | null>(null)
+
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
   const previewImgRef = useRef<HTMLImageElement | null>(null)
   const closeTimerRef = useRef<number | null>(null)
+  const outgoingTimerRef = useRef<number | null>(null)
 
   const hasPrev = currentIndex > 0
   const hasNext = currentIndex < photos.length - 1
+
+  const navigateTo = useCallback(
+    (targetIndex: number) => {
+      if (targetIndex === currentIndex || targetIndex < 0 || targetIndex >= photos.length) return
+      const currentPhoto = photos[currentIndex]
+      const dir: NavDirection = targetIndex > currentIndex ? 'next' : 'prev'
+      setNavDir(dir)
+      if (currentPhoto) {
+        setOutgoingPhoto(currentPhoto)
+        setBackdropPhoto(currentPhoto)
+      }
+      if (outgoingTimerRef.current) window.clearTimeout(outgoingTimerRef.current)
+      outgoingTimerRef.current = window.setTimeout(() => {
+        setOutgoingPhoto(null)
+      }, 300)
+      onSelectIndex(targetIndex)
+    },
+    [currentIndex, photos, onSelectIndex],
+  )
 
   const requestClose = useCallback(() => {
     if (closing) return
@@ -64,6 +101,7 @@ export function Lightbox({
       cancelAnimationFrame(raf1)
       cancelAnimationFrame(raf2)
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current)
+      if (outgoingTimerRef.current) window.clearTimeout(outgoingTimerRef.current)
     }
   }, [])
 
@@ -101,9 +139,9 @@ export function Lightbox({
           requestClose()
         }
       } else if (e.key === 'ArrowLeft' && hasPrev) {
-        onSelectIndex(currentIndex - 1)
+        navigateTo(currentIndex - 1)
       } else if (e.key === 'ArrowRight' && hasNext) {
-        onSelectIndex(currentIndex + 1)
+        navigateTo(currentIndex + 1)
       } else if (e.key === 'i' || e.key === 'I') {
         setShowInfo((prev) => !prev)
       }
@@ -114,7 +152,7 @@ export function Lightbox({
       document.removeEventListener('keydown', handleKeyDown)
       document.body.style.overflow = ''
     }
-  }, [requestClose, confirmingDelete, hasPrev, hasNext, currentIndex, onSelectIndex])
+  }, [requestClose, confirmingDelete, hasPrev, hasNext, currentIndex, navigateTo])
 
   if (!photo) return null
 
@@ -148,9 +186,9 @@ export function Lightbox({
     // Only treat primarily horizontal swipes > 50px as navigation
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) {
       if (dx < 0 && hasNext) {
-        onSelectIndex(currentIndex + 1)
+        navigateTo(currentIndex + 1)
       } else if (dx > 0 && hasPrev) {
-        onSelectIndex(currentIndex - 1)
+        navigateTo(currentIndex - 1)
       }
     }
   }
@@ -158,13 +196,17 @@ export function Lightbox({
   const isVisible = entered && !closing
   const hasThumb = Boolean(photo.thumbnail_path)
   const hasDims = photo.width > 0 && photo.height > 0
-  const stageFrameStyle: React.CSSProperties | undefined = hasDims
-    ? {
-        aspectRatio: `${photo.width} / ${photo.height}`,
-        width: `min(92vw, calc(75vh * ${photo.width} / ${photo.height}))`,
-        maxHeight: '75vh',
-      }
-    : undefined
+  const stageFrameStyle = getStageFrameStyle(photo)
+
+  const incomingAnimClass =
+    navDir === 'next'
+      ? 'animate-lightbox-in-next'
+      : navDir === 'prev'
+        ? 'animate-lightbox-in-prev'
+        : 'animate-lightbox-frame'
+
+  const outgoingAnimClass =
+    navDir === 'next' ? 'animate-lightbox-out-next' : 'animate-lightbox-out-prev'
 
   return (
     <div
@@ -177,13 +219,22 @@ export function Lightbox({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Ambient blurred backdrop derived from the cached thumbnail so the frame never feels stark black */}
+      {/* Crossfading ambient blurred backdrop derived from cached thumbnails */}
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
+        {backdropPhoto && backdropPhoto.id !== photo.id && (
+          <img
+            src={photoUrl(
+              backdropPhoto.thumbnail_path || backdropPhoto.preview_path || backdropPhoto.path,
+            )}
+            alt=""
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-3xl saturate-125"
+          />
+        )}
         <img
           key={photo.id}
           src={photoUrl(photo.thumbnail_path || photo.preview_path || photo.path)}
           alt=""
-          className="h-full w-full scale-110 object-cover opacity-35 blur-3xl saturate-125 transition-opacity duration-500"
+          className="animate-lightbox-backdrop absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-3xl saturate-125"
         />
         <div className="absolute inset-0 bg-black/30" />
       </div>
@@ -293,7 +344,7 @@ export function Lightbox({
         </div>
       )}
 
-      {/* Stage with prev/next buttons and zero-jump blur-up crossfade */}
+      {/* Stage with prev/next buttons, directional slide transitions, and zero-jump blur-up crossfade */}
       <div
         className={`relative z-10 flex max-h-[75vh] w-full max-w-[94vw] flex-1 items-center justify-center transition-all duration-300 ease-out motion-reduce:transition-none sm:max-w-[90vw] ${
           isVisible ? 'scale-100 translate-y-0 opacity-100' : 'scale-[0.95] translate-y-2 opacity-0'
@@ -304,7 +355,7 @@ export function Lightbox({
       >
         {hasPrev && (
           <button
-            onClick={() => onSelectIndex(currentIndex - 1)}
+            onClick={() => navigateTo(currentIndex - 1)}
             aria-label="Previous photo"
             className="absolute left-1 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/85 backdrop-blur-md transition hover:bg-black/65 hover:text-white sm:left-3"
           >
@@ -314,10 +365,35 @@ export function Lightbox({
           </button>
         )}
 
+        {/* Outgoing photo gliding away smoothly in the opposite direction */}
+        {outgoingPhoto && outgoingPhoto.id !== photo.id && (
+          <div
+            key={`out-${outgoingPhoto.id}`}
+            style={getStageFrameStyle(outgoingPhoto)}
+            aria-hidden="true"
+            className={`${outgoingAnimClass} pointer-events-none absolute flex items-center justify-center overflow-hidden rounded-lg shadow-2xl ring-1 ring-white/10 ${
+              outgoingPhoto.width > 0 && outgoingPhoto.height > 0 ? '' : 'max-h-[75vh] max-w-full'
+            }`}
+          >
+            <img
+              src={photoUrl(
+                outgoingPhoto.preview_path || outgoingPhoto.thumbnail_path || outgoingPhoto.path,
+              )}
+              alt=""
+              className={
+                outgoingPhoto.width > 0 && outgoingPhoto.height > 0
+                  ? 'h-full w-full object-cover'
+                  : 'block max-h-[75vh] max-w-[94vw] object-contain sm:max-w-[86vw]'
+              }
+            />
+          </div>
+        )}
+
+        {/* Incoming / current photo gliding cleanly into place */}
         <div
           key={photo.id}
           style={stageFrameStyle}
-          className={`animate-lightbox-frame relative flex items-center justify-center overflow-hidden rounded-lg shadow-2xl ring-1 ring-white/10 ${
+          className={`${incomingAnimClass} relative flex items-center justify-center overflow-hidden rounded-lg shadow-2xl ring-1 ring-white/10 ${
             hasDims ? '' : 'max-h-[75vh] max-w-full'
           }`}
         >
@@ -357,7 +433,7 @@ export function Lightbox({
 
         {hasNext && (
           <button
-            onClick={() => onSelectIndex(currentIndex + 1)}
+            onClick={() => navigateTo(currentIndex + 1)}
             aria-label="Next photo"
             className="absolute right-1 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/85 backdrop-blur-md transition hover:bg-black/65 hover:text-white sm:right-3"
           >
@@ -375,35 +451,37 @@ export function Lightbox({
             isVisible ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
           }`}
         >
-          {photo.caption && (
-            <p className="text-sm font-medium text-white/95 sm:text-base">{photo.caption}</p>
-          )}
-          {photo.description && (
-            <p className="mt-1 text-xs text-white/80 sm:text-sm">{photo.description}</p>
-          )}
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/65">
-            {photo.camera && <span>{photo.camera}</span>}
-            {photo.lens && <span>{photo.lens}</span>}
-            {photo.aperture && <span>{photo.aperture}</span>}
-            {photo.shutter_speed && <span>{photo.shutter_speed}</span>}
-            {photo.iso && <span>ISO {photo.iso}</span>}
-            {photo.location && <span>{photo.location}</span>}
-            {photo.date_taken && <span>{photo.date_taken}</span>}
-          </div>
-          {photo.tags && photo.tags.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {photo.tags.map((tag) => (
-                <button
-                  key={tag.id}
-                  type="button"
-                  onClick={() => onTagClick?.(tag.name)}
-                  className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/80 transition-colors hover:bg-white/20 hover:text-white"
-                >
-                  #{tag.name}
-                </button>
-              ))}
+          <div key={photo.id} className="animate-lightbox-meta">
+            {photo.caption && (
+              <p className="text-sm font-medium text-white/95 sm:text-base">{photo.caption}</p>
+            )}
+            {photo.description && (
+              <p className="mt-1 text-xs text-white/80 sm:text-sm">{photo.description}</p>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/65">
+              {photo.camera && <span>{photo.camera}</span>}
+              {photo.lens && <span>{photo.lens}</span>}
+              {photo.aperture && <span>{photo.aperture}</span>}
+              {photo.shutter_speed && <span>{photo.shutter_speed}</span>}
+              {photo.iso && <span>ISO {photo.iso}</span>}
+              {photo.location && <span>{photo.location}</span>}
+              {photo.date_taken && <span>{photo.date_taken}</span>}
             </div>
-          )}
+            {photo.tags && photo.tags.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {photo.tags.map((tag) => (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => onTagClick?.(tag.name)}
+                    className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/80 transition-colors hover:bg-white/20 hover:text-white"
+                  >
+                    #{tag.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
