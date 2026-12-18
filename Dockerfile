@@ -33,8 +33,8 @@ COPY --from=backend-builder /out/cheese /usr/local/bin/cheese
 # Copy frontend build
 COPY --from=frontend-builder /app/web/dist /app/web/dist
 
-# Create data directory for photos, thumbnails and database
-RUN mkdir -p /app/data/photos/thumbs
+# Create data directory for photos, thumbnails, previews and database
+RUN mkdir -p /app/data/photos/thumbs /app/data/photos/previews
 
 # Environment variables
 ENV DATA_DIR=/app/data

@@ -164,3 +164,40 @@ func TestGenerateThumbnailSkipsExistingWithoutDecoding(t *testing.T) {
 		t.Errorf("unexpected relThumb: %q", relThumb)
 	}
 }
+
+func TestGenerateVariantsCreatesThumbnailAndPreview(t *testing.T) {
+	photosDir := filepath.Join(t.TempDir(), "photos")
+	if err := os.MkdirAll(photosDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	srcPath := filepath.Join(photosDir, "hires.jpg")
+	saveJPEG(t, srcPath, createTestImage(3000, 2000))
+
+	relThumb, relPreview, err := GenerateVariants(srcPath, photosDir)
+	if err != nil {
+		t.Fatalf("GenerateVariants: %v", err)
+	}
+	if relThumb != filepath.Join("photos", "thumbs", "hires.jpg") {
+		t.Errorf("unexpected relThumb: %q", relThumb)
+	}
+	if relPreview != filepath.Join("photos", "previews", "hires.jpg") {
+		t.Errorf("unexpected relPreview: %q", relPreview)
+	}
+
+	f, err := os.Open(filepath.Join(photosDir, "previews", "hires.jpg"))
+	if err != nil {
+		t.Fatalf("open preview: %v", err)
+	}
+	defer f.Close()
+	cfg, format, err := image.DecodeConfig(f)
+	if err != nil {
+		t.Fatalf("decode preview config: %v", err)
+	}
+	if format != "jpeg" {
+		t.Errorf("expected jpeg preview, got %q", format)
+	}
+	if cfg.Width != 2048 || cfg.Height != 1365 {
+		t.Errorf("expected 2048x1365 preview, got %dx%d", cfg.Width, cfg.Height)
+	}
+}

@@ -20,8 +20,8 @@ func NewPhotoStore(db *sql.DB) *PhotoStore {
 }
 
 const (
-	photoCols         = `id, filename, path, thumbnail_path, width, height, caption, description, camera, lens, aperture, shutter_speed, iso, location, date_taken, created_at`
-	photoColsPrefixed = `p.id, p.filename, p.path, p.thumbnail_path, p.width, p.height, p.caption, p.description, p.camera, p.lens, p.aperture, p.shutter_speed, p.iso, p.location, p.date_taken, p.created_at`
+	photoCols         = `id, filename, path, thumbnail_path, preview_path, width, height, caption, description, camera, lens, aperture, shutter_speed, iso, location, date_taken, created_at`
+	photoColsPrefixed = `p.id, p.filename, p.path, p.thumbnail_path, p.preview_path, p.width, p.height, p.caption, p.description, p.camera, p.lens, p.aperture, p.shutter_speed, p.iso, p.location, p.date_taken, p.created_at`
 )
 
 type rowScanner interface {
@@ -32,6 +32,7 @@ func scanPhoto(scanner rowScanner) (model.Photo, error) {
 	var p model.Photo
 	var (
 		thumbnailPath sql.NullString
+		previewPath   sql.NullString
 		width         sql.NullInt64
 		height        sql.NullInt64
 		caption       sql.NullString
@@ -45,7 +46,7 @@ func scanPhoto(scanner rowScanner) (model.Photo, error) {
 		dateTaken     sql.NullString
 	)
 	err := scanner.Scan(
-		&p.ID, &p.Filename, &p.Path, &thumbnailPath, &width, &height, &caption, &description,
+		&p.ID, &p.Filename, &p.Path, &thumbnailPath, &previewPath, &width, &height, &caption, &description,
 		&camera, &lens, &aperture, &shutterSpeed, &iso,
 		&location, &dateTaken, &p.CreatedAt,
 	)
@@ -53,6 +54,7 @@ func scanPhoto(scanner rowScanner) (model.Photo, error) {
 		return p, err
 	}
 	p.ThumbnailPath = thumbnailPath.String
+	p.PreviewPath = previewPath.String
 	p.Width = int(width.Int64)
 	p.Height = int(height.Int64)
 	p.Caption = caption.String
@@ -116,8 +118,8 @@ func (s *PhotoStore) SavePhoto(p *model.Photo) error {
 		p.CreatedAt = time.Now()
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO photos (id, filename, path, thumbnail_path, width, height, caption, description, camera, lens, aperture, shutter_speed, iso, location, date_taken, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Filename, p.Path, p.ThumbnailPath, p.Width, p.Height, p.Caption, p.Description,
+		`INSERT INTO photos (id, filename, path, thumbnail_path, preview_path, width, height, caption, description, camera, lens, aperture, shutter_speed, iso, location, date_taken, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Filename, p.Path, p.ThumbnailPath, p.PreviewPath, p.Width, p.Height, p.Caption, p.Description,
 		p.Camera, p.Lens, p.Aperture, p.ShutterSpeed, p.ISO,
 		p.Location, p.DateTaken, p.CreatedAt,
 	)
@@ -148,8 +150,8 @@ func (s *PhotoStore) GetPhotoByID(id string) (*model.Photo, error) {
 
 func (s *PhotoStore) UpdatePhoto(p *model.Photo) error {
 	_, err := s.db.Exec(
-		`UPDATE photos SET thumbnail_path=?, width=?, height=?, caption=?, description=?, camera=?, lens=?, aperture=?, shutter_speed=?, iso=?, location=?, date_taken=? WHERE id=?`,
-		p.ThumbnailPath, p.Width, p.Height, p.Caption, p.Description, p.Camera, p.Lens, p.Aperture, p.ShutterSpeed, p.ISO, p.Location, p.DateTaken, p.ID,
+		`UPDATE photos SET thumbnail_path=?, preview_path=?, width=?, height=?, caption=?, description=?, camera=?, lens=?, aperture=?, shutter_speed=?, iso=?, location=?, date_taken=? WHERE id=?`,
+		p.ThumbnailPath, p.PreviewPath, p.Width, p.Height, p.Caption, p.Description, p.Camera, p.Lens, p.Aperture, p.ShutterSpeed, p.ISO, p.Location, p.DateTaken, p.ID,
 	)
 	if err != nil {
 		log.Printf("UpdatePhoto error: %v", err)

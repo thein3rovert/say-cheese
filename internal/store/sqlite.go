@@ -92,6 +92,7 @@ func (s *SQLiteStore) migrate() error {
 		`ALTER TABLE photos ADD COLUMN location TEXT;`,
 		`ALTER TABLE photos ADD COLUMN date_taken TEXT;`,
 		`ALTER TABLE photos ADD COLUMN thumbnail_path TEXT;`,
+		`ALTER TABLE photos ADD COLUMN preview_path TEXT;`,
 		`ALTER TABLE photos ADD COLUMN width INTEGER DEFAULT 0;`,
 		`ALTER TABLE photos ADD COLUMN height INTEGER DEFAULT 0;`,
 	}

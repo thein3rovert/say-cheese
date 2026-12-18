@@ -310,11 +310,12 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate thumbnail
-	thumbPath, err := service.GenerateThumbnail(savePath, photosDir)
+	// Generate grid thumbnail (800px) and Lightbox preview (2048px) in a single decode
+	thumbPath, previewPath, err := service.GenerateVariants(savePath, photosDir)
 	if err != nil {
-		log.Printf("Failed to generate thumbnail: %v", err)
-		thumbPath = "" // Continue without thumbnail
+		log.Printf("Failed to generate image variants: %v", err)
+		thumbPath = ""
+		previewPath = ""
 	}
 
 	// Auto-extract EXIF, IPTC, XMP, and image dimensions; allow explicit form overrides
@@ -334,6 +335,7 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		Filename:      safeName,
 		Path:          filepath.Join("photos", filename),
 		ThumbnailPath: thumbPath,
+		PreviewPath:   previewPath,
 		Width:         meta.Width,
 		Height:        meta.Height,
 		Caption:       override("caption", meta.Caption),
@@ -352,6 +354,9 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		_ = os.Remove(savePath)
 		if thumbPath != "" {
 			_ = os.Remove(filepath.Join(h.dataDir, thumbPath))
+		}
+		if previewPath != "" {
+			_ = os.Remove(filepath.Join(h.dataDir, previewPath))
 		}
 		respondError(w, http.StatusInternalServerError, "could not save photo metadata")
 		return
@@ -402,7 +407,7 @@ func (h *PhotoHandler) DeletePhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Delete original file and thumbnail from disk
+	// Delete original file, thumbnail, and preview from disk
 	filePath := filepath.Join(h.dataDir, photo.Path)
 	if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
 		log.Printf("Warning: could not delete file %s: %v", filePath, err)
@@ -411,6 +416,12 @@ func (h *PhotoHandler) DeletePhoto(w http.ResponseWriter, r *http.Request) {
 		thumbFilePath := filepath.Join(h.dataDir, photo.ThumbnailPath)
 		if err := os.Remove(thumbFilePath); err != nil && !os.IsNotExist(err) {
 			log.Printf("Warning: could not delete thumbnail %s: %v", thumbFilePath, err)
+		}
+	}
+	if photo.PreviewPath != "" {
+		previewFilePath := filepath.Join(h.dataDir, photo.PreviewPath)
+		if err := os.Remove(previewFilePath); err != nil && !os.IsNotExist(err) {
+			log.Printf("Warning: could not delete preview %s: %v", previewFilePath, err)
 		}
 	}
 

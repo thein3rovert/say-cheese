@@ -55,15 +55,19 @@ func TestScanPhotosGeneratesThumbnailsAndCleansOrphans(t *testing.T) {
 	if len(photos) != 1 {
 		t.Fatalf("expected 1 registered photo, got %d", len(photos))
 	}
-	if photos[0].ThumbnailPath == "" {
-		t.Fatalf("expected thumbnail_path to be populated by scanPhotos")
+	if photos[0].ThumbnailPath == "" || photos[0].PreviewPath == "" {
+		t.Fatalf("expected thumbnail_path and preview_path to be populated by scanPhotos")
 	}
 	thumbFull := filepath.Join(dataDir, photos[0].ThumbnailPath)
+	previewFull := filepath.Join(dataDir, photos[0].PreviewPath)
 	if _, err := os.Stat(thumbFull); err != nil {
 		t.Fatalf("expected thumbnail file at %s, stat err=%v", thumbFull, err)
 	}
+	if _, err := os.Stat(previewFull); err != nil {
+		t.Fatalf("expected preview file at %s, stat err=%v", previewFull, err)
+	}
 
-	// Remove original photo from disk and re-scan: orphan DB row & thumbnail should be removed
+	// Remove original photo from disk and re-scan: orphan DB row, thumbnail & preview should be removed
 	if err := os.Remove(photoPath); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +82,9 @@ func TestScanPhotosGeneratesThumbnailsAndCleansOrphans(t *testing.T) {
 	}
 	if _, err := os.Stat(thumbFull); !os.IsNotExist(err) {
 		t.Fatalf("expected orphaned thumbnail to be deleted, stat err=%v", err)
+	}
+	if _, err := os.Stat(previewFull); !os.IsNotExist(err) {
+		t.Fatalf("expected orphaned preview to be deleted, stat err=%v", err)
 	}
 }
 

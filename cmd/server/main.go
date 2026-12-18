@@ -28,6 +28,7 @@ func main() {
 	}
 	photosDir := filepath.Join(dataDir, "photos")
 	thumbsDir := filepath.Join(photosDir, "thumbs")
+	previewsDir := filepath.Join(photosDir, "previews")
 
 	// Ensure directories exist
 	if err := os.MkdirAll(photosDir, 0755); err != nil {
@@ -35,6 +36,9 @@ func main() {
 	}
 	if err := os.MkdirAll(thumbsDir, 0755); err != nil {
 		log.Fatalf("Failed to create thumbs directory: %v", err)
+	}
+	if err := os.MkdirAll(previewsDir, 0755); err != nil {
+		log.Fatalf("Failed to create previews directory: %v", err)
 	}
 
 	// ── Data layer ──
@@ -213,6 +217,9 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			if p.ThumbnailPath != "" {
 				_ = os.Remove(filepath.Join(dataDir, p.ThumbnailPath))
 			}
+			if p.PreviewPath != "" {
+				_ = os.Remove(filepath.Join(dataDir, p.PreviewPath))
+			}
 			if err := ps.DeletePhoto(p.ID); err != nil {
 				log.Printf("Failed to remove orphaned photo %s: %v", p.Path, err)
 			} else {
@@ -221,17 +228,34 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 		}
 	}
 
-	// Register new files and backfill missing dimensions/EXIF on existing rows
+	// Register new files and backfill missing dimensions/EXIF/variants on existing rows
 	registered := make(map[string]bool)
 	for _, p := range existing {
 		registered[p.Path] = true
 		if !onDisk[p.Path] {
 			continue
 		}
+		fullPath := filepath.Join(dataDir, p.Path)
+		updated := false
+
+		if p.ThumbnailPath == "" || p.PreviewPath == "" {
+			thumbPath, previewPath, err := service.GenerateVariants(fullPath, photosDir)
+			if err != nil {
+				log.Printf("Warning: could not backfill variants for %s: %v", p.Filename, err)
+			} else {
+				if p.ThumbnailPath == "" && thumbPath != "" {
+					p.ThumbnailPath = thumbPath
+					updated = true
+				}
+				if p.PreviewPath == "" && previewPath != "" {
+					p.PreviewPath = previewPath
+					updated = true
+				}
+			}
+		}
+
 		if p.Width == 0 || p.Height == 0 {
-			fullPath := filepath.Join(dataDir, p.Path)
 			if meta, err := service.ExtractMetadata(fullPath); err == nil {
-				updated := false
 				if p.Width == 0 && meta.Width > 0 {
 					p.Width = meta.Width
 					updated = true
@@ -272,13 +296,14 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 					p.Description = meta.Description
 					updated = true
 				}
-				if updated {
-					if err := ps.UpdatePhoto(&p); err != nil {
-						log.Printf("Warning: failed to backfill metadata for %s: %v", p.Filename, err)
-					} else {
-						log.Printf("Backfilled metadata for: %s (%dx%d)", p.Filename, p.Width, p.Height)
-					}
-				}
+			}
+		}
+
+		if updated {
+			if err := ps.UpdatePhoto(&p); err != nil {
+				log.Printf("Warning: failed to backfill metadata/variants for %s: %v", p.Filename, err)
+			} else {
+				log.Printf("Backfilled photo: %s (%dx%d)", p.Filename, p.Width, p.Height)
 			}
 		}
 	}
@@ -294,10 +319,11 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 		}
 
 		fullPath := filepath.Join(photosDir, entry.Name())
-		thumbPath, err := service.GenerateThumbnail(fullPath, photosDir)
+		thumbPath, previewPath, err := service.GenerateVariants(fullPath, photosDir)
 		if err != nil {
-			log.Printf("Warning: could not generate thumbnail for %s: %v", entry.Name(), err)
+			log.Printf("Warning: could not generate variants for %s: %v", entry.Name(), err)
 			thumbPath = ""
+			previewPath = ""
 		}
 
 		meta, err := service.ExtractMetadata(fullPath)
@@ -320,6 +346,7 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			Filename:      entry.Name(),
 			Path:          relPath,
 			ThumbnailPath: thumbPath,
+			PreviewPath:   previewPath,
 			Width:         meta.Width,
 			Height:        meta.Height,
 			Caption:       caption,

@@ -44,17 +44,19 @@ export function Lightbox({
     setFullLoaded(false)
   }, [photo?.id])
 
-  // Silently preload adjacent full-resolution images for instant prev/next flipping
+  // Preload adjacent fast previews only after the current photo finishes loading
+  // so neighbor fetches never compete with the image the user is waiting on.
   useEffect(() => {
+    if (!fullLoaded) return
     const preload = (idx: number) => {
       const target = photos[idx]
       if (!target) return
       const img = new Image()
-      img.src = photoUrl(target.path)
+      img.src = photoUrl(target.preview_path || target.path)
     }
     if (hasNext) preload(currentIndex + 1)
     if (hasPrev) preload(currentIndex - 1)
-  }, [photos, currentIndex, hasNext, hasPrev])
+  }, [fullLoaded, photos, currentIndex, hasNext, hasPrev])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -174,6 +176,18 @@ export function Lightbox({
         </div>
 
         <div className="flex items-center gap-2">
+          <a
+            href={photoUrl(photo.path)}
+            download={photo.filename}
+            aria-label="Download original"
+            title="Download full-resolution original"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black-surface text-white/60 transition-colors hover:text-white"
+            style={{ boxShadow: 'var(--shadow-neu-black-inset-sm)' }}
+          >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+          </a>
           {hasMeta && (
             <button
               onClick={() => setShowInfo((prev) => !prev)}
@@ -250,10 +264,10 @@ export function Lightbox({
             />
           )}
 
-          {/* Full resolution image crossfading smoothly on load */}
+          {/* Display preview (2048px JPEG) crossfading smoothly on load; falls back to original */}
           <img
             key={photo.id}
-            src={photoUrl(photo.path)}
+            src={photoUrl(photo.preview_path || photo.path)}
             alt={photo.caption}
             onLoad={() => setFullLoaded(true)}
             className={`${

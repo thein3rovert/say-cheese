@@ -16,11 +16,11 @@ const LAYOUT_STORAGE_KEY = 'say-cheese-layout'
 function readStoredLayout(): LayoutMode {
   try {
     const val = window.localStorage.getItem(LAYOUT_STORAGE_KEY)
-    if (val === 'justified' || val === 'masonry' || val === 'grid') return val
+    if (val === 'masonry' || val === 'justified' || val === 'grid') return val
   } catch {
     // ignore storage errors
   }
-  return 'justified'
+  return 'masonry'
 }
 
 function photoUrl(path: string) {
@@ -306,8 +306,8 @@ export default function Gallery({ isAdmin = false, onUploadFiles }: GalleryProps
         >
           {(
             [
-              { id: 'justified', label: 'Justified' },
               { id: 'masonry', label: 'Masonry' },
+              { id: 'justified', label: 'Justified' },
               { id: 'grid', label: '3:2 Grid' },
             ] as const
           ).map((opt) => (

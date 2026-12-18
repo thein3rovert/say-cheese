@@ -25,7 +25,11 @@ func TestDeletePhotoRemovesOriginalAndThumbnail(t *testing.T) {
 	dataDir := t.TempDir()
 	photosDir := filepath.Join(dataDir, "photos")
 	thumbsDir := filepath.Join(photosDir, "thumbs")
+	previewsDir := filepath.Join(photosDir, "previews")
 	if err := os.MkdirAll(thumbsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(previewsDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -41,10 +45,14 @@ func TestDeletePhotoRemovesOriginalAndThumbnail(t *testing.T) {
 
 	origPath := filepath.Join(photosDir, "123_test.jpg")
 	thumbPath := filepath.Join(thumbsDir, "123_test.jpg")
+	previewPath := filepath.Join(previewsDir, "123_test.jpg")
 	if err := os.WriteFile(origPath, []byte("orig"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(thumbPath, []byte("thumb"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previewPath, []byte("preview"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,6 +60,7 @@ func TestDeletePhotoRemovesOriginalAndThumbnail(t *testing.T) {
 		Filename:      "test.jpg",
 		Path:          filepath.Join("photos", "123_test.jpg"),
 		ThumbnailPath: filepath.Join("photos", "thumbs", "123_test.jpg"),
+		PreviewPath:   filepath.Join("photos", "previews", "123_test.jpg"),
 	}
 	if err := ps.SavePhoto(p); err != nil {
 		t.Fatal(err)
@@ -72,6 +81,9 @@ func TestDeletePhotoRemovesOriginalAndThumbnail(t *testing.T) {
 	}
 	if _, err := os.Stat(thumbPath); !os.IsNotExist(err) {
 		t.Errorf("expected thumbnail to be removed, stat err=%v", err)
+	}
+	if _, err := os.Stat(previewPath); !os.IsNotExist(err) {
+		t.Errorf("expected preview to be removed, stat err=%v", err)
 	}
 }
 
