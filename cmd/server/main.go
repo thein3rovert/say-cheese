@@ -136,12 +136,13 @@ func buildMux(photoHandler *handler.PhotoHandler, authMgr *auth.Manager, photosD
 	mux.HandleFunc("PUT /api/photos/{id}", authMgr.RequireAdmin(photoHandler.UpdatePhoto))
 	mux.HandleFunc("DELETE /api/photos/{id}", authMgr.RequireAdmin(photoHandler.DeletePhoto))
 
-	// Static file server for photos
+	// RSS feed
+	mux.HandleFunc("GET /rss.xml", photoHandler.RSSFeed)
+
+	// Static file server for photos (timestamp-prefixed immutable files)
 	photoServer := http.StripPrefix("/photos/", http.FileServer(http.Dir(photosDir)))
 	mux.HandleFunc("/photos/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-		w.Header().Set("Pragma", "no-cache")
-		w.Header().Set("Expires", "0")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		photoServer.ServeHTTP(w, r)
 	})
 

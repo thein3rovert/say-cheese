@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { Photo } from '../api/photos'
 
 function photoUrl(path: string) {
@@ -11,12 +11,34 @@ interface LightboxProps {
   onDelete?: (id: string) => void
   onEdit?: (photo: Photo) => void
   isAdmin?: boolean
+  isDeleting?: boolean
+  deleteError?: string | null
 }
 
-export function Lightbox({ photo, onClose, onDelete, onEdit, isAdmin = false }: LightboxProps) {
+export function Lightbox({
+  photo,
+  onClose,
+  onDelete,
+  onEdit,
+  isAdmin = false,
+  isDeleting = false,
+  deleteError = null,
+}: LightboxProps) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  useEffect(() => {
+    setConfirmingDelete(false)
+  }, [photo.id])
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        if (confirmingDelete) {
+          setConfirmingDelete(false)
+        } else {
+          onClose()
+        }
+      }
     }
     document.addEventListener('keydown', handleKeyDown)
     document.body.style.overflow = 'hidden'
@@ -24,7 +46,17 @@ export function Lightbox({ photo, onClose, onDelete, onEdit, isAdmin = false }: 
       document.removeEventListener('keydown', handleKeyDown)
       document.body.style.overflow = ''
     }
-  }, [onClose])
+  }, [onClose, confirmingDelete])
+
+  const hasMeta = Boolean(
+    photo.caption ||
+      photo.description ||
+      photo.camera ||
+      photo.lens ||
+      photo.location ||
+      photo.date_taken ||
+      (photo.tags && photo.tags.length > 0),
+  )
 
   return (
     <div
@@ -43,6 +75,7 @@ export function Lightbox({ photo, onClose, onDelete, onEdit, isAdmin = false }: 
         {/* Close button */}
         <button
           onClick={onClose}
+          aria-label="Close"
           className="absolute top-4 z-10 rounded-full p-2 text-white/60 transition-colors hover:text-white/90"
           style={{
             right: 'var(--spacing-4)',
@@ -64,6 +97,7 @@ export function Lightbox({ photo, onClose, onDelete, onEdit, isAdmin = false }: 
         {isAdmin && onEdit && (
           <button
             onClick={() => onEdit(photo)}
+            aria-label="Edit photo"
             className="absolute top-4 z-10 rounded-full p-2 text-white/60 transition-colors hover:text-white/90"
             style={{
               right: 'var(--modal-btn-offset)',
@@ -82,30 +116,57 @@ export function Lightbox({ photo, onClose, onDelete, onEdit, isAdmin = false }: 
           </button>
         )}
 
-        {/* Delete button - Admin only */}
+        {/* Delete controls - Admin only (in-app confirmation) */}
         {isAdmin && onDelete && (
-          <button
-            onClick={() => {
-              if (confirm('Delete this photo?')) {
-                onDelete(photo.id)
-              }
-            }}
-            className="absolute top-4 z-10 rounded-full p-2 text-red-400 transition-colors hover:text-red-300"
-            style={{
-              left: 'var(--spacing-4)',
-              width: 'var(--modal-btn-size)',
-              height: 'var(--modal-btn-size)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: 'var(--shadow-neu-black-inset)',
-              background: 'var(--color-black-base)',
-            }}
-          >
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-          </button>
+          <div className="absolute top-4 z-10 flex items-center gap-2" style={{ left: 'var(--spacing-4)' }}>
+            {!confirmingDelete ? (
+              <button
+                onClick={() => setConfirmingDelete(true)}
+                aria-label="Delete photo"
+                className="rounded-full p-2 text-red-400 transition-colors hover:text-red-300"
+                style={{
+                  width: 'var(--modal-btn-size)',
+                  height: 'var(--modal-btn-size)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: 'var(--shadow-neu-black-inset)',
+                  background: 'var(--color-black-base)',
+                }}
+              >
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            ) : (
+              <div
+                className="flex items-center gap-2 rounded-full border border-red-500/30 bg-black-base/95 px-3 py-1.5 text-xs"
+                style={{ boxShadow: 'var(--shadow-overlay-sm)' }}
+              >
+                <span className="text-white/80">Delete?</span>
+                <button
+                  onClick={() => onDelete(photo.id)}
+                  disabled={isDeleting}
+                  className="rounded-full bg-red-500/20 px-2.5 py-0.5 font-medium text-red-300 transition-colors hover:bg-red-500/30 disabled:opacity-50"
+                >
+                  {isDeleting ? 'Deleting...' : 'Confirm'}
+                </button>
+                <button
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={isDeleting}
+                  className="rounded-full px-2 py-0.5 text-white/60 transition-colors hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {deleteError && (
+          <div className="absolute inset-x-4 top-16 z-10 rounded-sm border border-red-500/30 bg-black-base/90 px-3 py-2 text-xs text-red-300">
+            {deleteError}
+          </div>
         )}
 
         {/* Image */}
@@ -115,14 +176,17 @@ export function Lightbox({ photo, onClose, onDelete, onEdit, isAdmin = false }: 
           className="max-h-[80vh] max-w-[90vw] object-contain"
         />
 
-        {/* Caption overlay at bottom */}
-        {(photo.caption || photo.camera || photo.location || (photo.tags && photo.tags.length > 0)) && (
+        {/* Caption & metadata overlay at bottom */}
+        {hasMeta && (
           <div
             className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent"
             style={{ padding: 'var(--spacing-6)' }}
           >
             {photo.caption && (
               <p className="text-base font-medium text-white/90">{photo.caption}</p>
+            )}
+            {photo.description && (
+              <p className="mt-1 text-sm text-white/75">{photo.description}</p>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/60">
               {photo.camera && <span>{photo.camera}</span>}

@@ -16,6 +16,10 @@ export default defineConfig({
         target: 'http://localhost:7070',
         changeOrigin: true,
       },
+      '/rss.xml': {
+        target: 'http://localhost:7070',
+        changeOrigin: true,
+      },
     },
   },
 })

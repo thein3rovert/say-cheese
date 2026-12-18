@@ -138,3 +138,55 @@ func TestMuxProtectsMutatingRoutesWithAuth(t *testing.T) {
 		t.Errorf("expected Bearer token to pass auth (404 not found), got %d", rec.Code)
 	}
 }
+
+func TestPhotosCacheControlAndRSSFeed(t *testing.T) {
+	dataDir := t.TempDir()
+	photosDir := filepath.Join(dataDir, "photos")
+	if err := os.MkdirAll(photosDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(photosDir, "1779_sample.jpg"), []byte("img"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	sqlStore, err := store.NewSQLiteStore(filepath.Join(dataDir, "gallery.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlStore.Close()
+	ps := store.NewPhotoStore(sqlStore.DB())
+	scanPhotos(ps, dataDir, photosDir)
+
+	svc := service.NewPhotoService(ps)
+	h := handler.NewPhotoHandler(svc, dataDir)
+	authMgr, err := auth.NewManager(auth.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := buildMux(h, authMgr, photosDir, t.TempDir())
+
+	// /photos/ returns immutable Cache-Control
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/photos/1779_sample.jpg", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for photo file, got %d", rec.Code)
+	}
+	cc := rec.Header().Get("Cache-Control")
+	if cc != "public, max-age=31536000, immutable" {
+		t.Errorf("expected immutable Cache-Control, got %q", cc)
+	}
+
+	// /rss.xml returns valid RSS XML containing the photo
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/rss.xml", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /rss.xml, got %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/rss+xml; charset=utf-8" {
+		t.Errorf("unexpected RSS Content-Type: %q", ct)
+	}
+	body := rec.Body.String()
+	if !bytes.Contains([]byte(body), []byte("<rss version=\"2.0\">")) || !bytes.Contains([]byte(body), []byte("1779_sample.jpg")) {
+		t.Errorf("unexpected RSS XML body: %s", body)
+	}
+}

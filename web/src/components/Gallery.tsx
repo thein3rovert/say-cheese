@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { usePhotos, usePhotoSearch, useDeletePhoto, useUpdatePhoto } from '../api/photos'
 import type { Photo, Tag } from '../api/photos'
 import { Lightbox } from './Lightbox'
@@ -14,32 +14,52 @@ interface GalleryProps {
 
 export default function Gallery({ isAdmin = false }: GalleryProps) {
   const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null)
   const [editingPhoto, setEditingPhoto] = useState<Photo | null>(null)
-  const { data: allPhotos, isLoading: loadingAll } = usePhotos()
-  const { data: searchResult, isLoading: loadingSearch } = usePhotoSearch(query)
+
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed === '') {
+      setDebouncedQuery('')
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(trimmed)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  const allQuery = usePhotos()
+  const searchQuery = usePhotoSearch(debouncedQuery)
   const deletePhoto = useDeletePhoto()
   const updatePhoto = useUpdatePhoto()
 
-  const photos = query ? searchResult?.photos : allPhotos
-  const isLoading = query ? loadingSearch : loadingAll
+  const activeQuery = debouncedQuery ? searchQuery : allQuery
+  const photos = debouncedQuery ? searchQuery.data?.photos : allQuery.data
+  const isLoading = activeQuery.isLoading
+  const isError = activeQuery.isError
 
   const handlePhotoClick = useCallback((photo: Photo) => {
+    deletePhoto.reset()
     setSelectedPhoto(photo)
-  }, [])
+  }, [deletePhoto])
 
   const handleCloseLightbox = useCallback(() => {
+    deletePhoto.reset()
     setSelectedPhoto(null)
-  }, [])
+  }, [deletePhoto])
 
   const handleCloseEdit = useCallback(() => {
+    updatePhoto.reset()
     setEditingPhoto(null)
-  }, [])
+  }, [updatePhoto])
 
   const handleEdit = useCallback((photo: Photo) => {
+    updatePhoto.reset()
     setSelectedPhoto(null)
     setEditingPhoto(photo)
-  }, [])
+  }, [updatePhoto])
 
   const handleDelete = useCallback((id: string) => {
     deletePhoto.mutate(id, {
@@ -88,7 +108,23 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
         <div className="py-20 text-center text-sm text-white/40">Loading...</div>
       )}
 
-      {photos && photos.length > 0 && (
+      {isError && (
+        <div className="mx-auto my-12 max-w-md rounded-md border border-red-500/20 bg-red-500/10 p-4 text-center text-sm text-red-300">
+          <p>
+            {activeQuery.error instanceof Error
+              ? activeQuery.error.message
+              : 'Could not load photos.'}
+          </p>
+          <button
+            onClick={() => activeQuery.refetch()}
+            className="mt-3 rounded-sm bg-black-raised px-3 py-1.5 text-xs text-white/90 transition-colors hover:text-white"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!isError && photos && photos.length > 0 && (
         <div
           className="grid flex-1"
           style={{
@@ -151,7 +187,7 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
         </div>
       )}
 
-      {photos && photos.length === 0 && (
+      {!isError && !isLoading && photos && photos.length === 0 && (
         <div className="py-20 text-center text-sm text-white/40">
           No photos found
         </div>
@@ -165,6 +201,14 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
           onDelete={isAdmin ? handleDelete : undefined}
           onEdit={isAdmin ? handleEdit : undefined}
           isAdmin={isAdmin}
+          isDeleting={deletePhoto.isPending}
+          deleteError={
+            deletePhoto.isError
+              ? deletePhoto.error instanceof Error
+                ? deletePhoto.error.message
+                : 'Failed to delete photo'
+              : null
+          }
         />
       )}
 
@@ -175,6 +219,13 @@ export default function Gallery({ isAdmin = false }: GalleryProps) {
           onClose={handleCloseEdit}
           onSave={handleSave}
           isSaving={updatePhoto.isPending}
+          error={
+            updatePhoto.isError
+              ? updatePhoto.error instanceof Error
+                ? updatePhoto.error.message
+                : 'Failed to update photo'
+              : null
+          }
         />
       )}
     </div>

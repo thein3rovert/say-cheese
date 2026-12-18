@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Gallery from './components/Gallery'
 import { AdminLogin } from './components/AdminLogin'
 import { useUploadPhoto } from './api/photos'
@@ -10,9 +11,30 @@ interface AppProps {
 
 export default function App({ isAdmin = false }: AppProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [uploadNotice, setUploadNotice] = useState<{ type: 'error' | 'success'; message: string } | null>(null)
   const upload = useUploadPhoto()
   const authQuery = useAuthStatus(isAdmin)
   const logout = useLogout()
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [menuOpen])
 
   if (isAdmin) {
     if (authQuery.isLoading) {
@@ -28,20 +50,31 @@ export default function App({ isAdmin = false }: AppProps) {
   }
 
   const handleUploadClick = () => {
+    setUploadNotice(null)
     fileInputRef.current?.click()
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      upload.mutate(file)
+      upload.mutate(file, {
+        onSuccess: () => {
+          setUploadNotice({ type: 'success', message: `Uploaded ${file.name}` })
+          window.setTimeout(() => setUploadNotice(null), 3000)
+        },
+        onError: (err) => {
+          setUploadNotice({
+            type: 'error',
+            message: err instanceof Error ? err.message : 'Upload failed',
+          })
+        },
+      })
     }
-    // Reset input so same file can be selected again
     e.target.value = ''
   }
 
   return (
-    <div className="min-h-screen w-screen bg-black-base" style={{ margin: 0, padding: 0 }}>
+    <div className="min-h-screen w-full bg-black-base" style={{ margin: 0, padding: 0 }}>
       {isAdmin && (
         <input
           ref={fileInputRef}
@@ -51,7 +84,7 @@ export default function App({ isAdmin = false }: AppProps) {
           onChange={handleFileChange}
         />
       )}
-      <header 
+      <header
         className="border-b border-white/5 py-4"
         style={{
           paddingLeft: 'var(--photo-grid-padding-x)',
@@ -59,8 +92,9 @@ export default function App({ isAdmin = false }: AppProps) {
         }}
       >
         <div className="flex items-center justify-between">
-          <h1 
-            className="text-lg font-medium tracking-tight text-white/90"
+          <Link
+            to={isAdmin ? '/admin' : '/'}
+            className="text-lg font-medium tracking-tight text-white/90 transition-colors hover:text-white"
             style={{
               padding: 'var(--spacing-2) var(--spacing-4)',
               borderRadius: 'var(--radius-xs)',
@@ -68,30 +102,37 @@ export default function App({ isAdmin = false }: AppProps) {
               background: 'var(--color-black-base)',
             }}
           >
-            say_cheese
-          </h1>
-          <div className="flex gap-4">
+            say_cheese{isAdmin ? ' · admin' : ''}
+          </Link>
+          <div className="flex items-center gap-4">
             {isAdmin && (
               <>
                 <button
                   onClick={handleUploadClick}
-                  className="p-2 text-white/60 transition hover:text-white/90"
+                  className="p-2 text-white/60 transition hover:text-white/90 disabled:opacity-50"
                   style={{
                     borderRadius: 'var(--radius-xs)',
                     boxShadow: 'var(--shadow-neu-black-inset)',
                     background: 'var(--color-black-base)',
                   }}
                   aria-label="Upload"
-                  title="Upload photo"
+                  title={upload.isPending ? 'Uploading...' : 'Upload photo'}
                   disabled={upload.isPending}
                 >
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                  </svg>
+                  {upload.isPending ? (
+                    <svg className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                    </svg>
+                  ) : (
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                  )}
                 </button>
                 <button
                   onClick={() => logout.mutate()}
-                  className="p-2 text-white/60 transition hover:text-white/90"
+                  className="p-2 text-white/60 transition hover:text-white/90 disabled:opacity-50"
                   style={{
                     borderRadius: 'var(--radius-xs)',
                     boxShadow: 'var(--shadow-neu-black-inset)',
@@ -107,34 +148,101 @@ export default function App({ isAdmin = false }: AppProps) {
                 </button>
               </>
             )}
-            <button
+            <a
+              href="/rss.xml"
+              target="_blank"
+              rel="noopener noreferrer"
               className="p-2 text-white/60 transition hover:text-white/90"
               style={{
                 borderRadius: 'var(--radius-xs)',
                 boxShadow: 'var(--shadow-neu-black-inset)',
                 background: 'var(--color-black-base)',
               }}
-              aria-label="RSS"
+              aria-label="RSS Feed"
+              title="RSS Feed"
             >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 5c7.18 0 13 5.82 13 13M6 11a7 7 0 017 7m-6 0a1 1 0 11-2 0 1 1 0 012 0z" />
               </svg>
-            </button>
-            <button
-              className="p-2 text-white/60 transition hover:text-white/90"
-              style={{
-                borderRadius: 'var(--radius-xs)',
-                boxShadow: 'var(--shadow-neu-black-inset)',
-                background: 'var(--color-black-base)',
-              }}
-              aria-label="Menu"
-            >
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
+            </a>
+            <div ref={menuRef} className="relative">
+              <button
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="p-2 text-white/60 transition hover:text-white/90"
+                style={{
+                  borderRadius: 'var(--radius-xs)',
+                  boxShadow: 'var(--shadow-neu-black-inset)',
+                  background: 'var(--color-black-base)',
+                }}
+                aria-label="Menu"
+                aria-expanded={menuOpen}
+              >
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+              {menuOpen && (
+                <nav
+                  className="absolute right-0 z-50 mt-2 w-44 rounded-md border border-white/5 bg-black-surface py-1"
+                  style={{ boxShadow: 'var(--shadow-overlay-md)' }}
+                >
+                  <Link
+                    to="/"
+                    onClick={() => setMenuOpen(false)}
+                    className="block px-4 py-2 text-sm text-white/80 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    Public Gallery
+                  </Link>
+                  <Link
+                    to="/admin"
+                    onClick={() => setMenuOpen(false)}
+                    className="block px-4 py-2 text-sm text-white/80 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    Admin Mode
+                  </Link>
+                  <a
+                    href="/rss.xml"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="block px-4 py-2 text-sm text-white/80 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    RSS Feed
+                  </a>
+                  {isAdmin && (
+                    <button
+                      onClick={() => {
+                        setMenuOpen(false)
+                        logout.mutate()
+                      }}
+                      className="block w-full border-t border-white/5 px-4 py-2 text-left text-sm text-red-400 transition-colors hover:bg-white/5 hover:text-red-300"
+                    >
+                      Log out
+                    </button>
+                  )}
+                </nav>
+              )}
+            </div>
           </div>
         </div>
+        {uploadNotice && (
+          <div
+            className={`mt-3 flex items-center justify-between rounded-sm px-3 py-2 text-xs ${
+              uploadNotice.type === 'error'
+                ? 'border border-red-500/20 bg-red-500/10 text-red-300'
+                : 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+            }`}
+          >
+            <span>{uploadNotice.message}</span>
+            <button
+              onClick={() => setUploadNotice(null)}
+              className="ml-4 text-white/60 hover:text-white"
+              aria-label="Dismiss"
+            >
+              ×
+            </button>
+          </div>
+        )}
       </header>
       <main>
         <Gallery isAdmin={isAdmin} />

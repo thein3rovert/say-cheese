@@ -15,9 +15,10 @@ interface EditModalProps {
   onClose: () => void
   onSave: (photo: Photo) => void
   isSaving: boolean
+  error?: string | null
 }
 
-export function EditModal({ photo, onClose, onSave, isSaving }: EditModalProps) {
+export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModalProps) {
   const [form, setForm] = useState({
     caption: photo.caption || '',
     description: photo.description || '',
@@ -52,7 +53,7 @@ export function EditModal({ photo, onClose, onSave, isSaving }: EditModalProps) 
   }, [onClose])
 
   const inputStyle: React.CSSProperties = {
-    background: 'var(--color-black-elevated)',
+    background: 'var(--color-black-raised)',
     border: '1px solid rgba(255,255,255,0.05)',
     borderRadius: 'var(--radius-sm)',
     padding: 'var(--spacing-2) var(--spacing-3)',
@@ -187,6 +188,12 @@ export function EditModal({ photo, onClose, onSave, isSaving }: EditModalProps) 
             </div>
           </div>
 
+          {error && (
+            <div className="mt-4 rounded-sm border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {error}
+            </div>
+          )}
+
           <div
             className="flex justify-end gap-3 border-t border-white/5"
             style={{ marginTop: 'var(--spacing-6)', paddingTop: 'var(--spacing-4)' }}
@@ -205,11 +212,11 @@ export function EditModal({ photo, onClose, onSave, isSaving }: EditModalProps) 
             <button
               type="submit"
               disabled={isSaving}
-              className="text-sm font-medium text-white/90 transition-colors hover:text-white"
+              className="text-sm font-medium text-white/90 transition-colors hover:text-white disabled:opacity-50"
               style={{
                 padding: 'var(--spacing-2) var(--spacing-4)',
                 borderRadius: 'var(--radius-sm)',
-                background: 'var(--color-black-elevated)',
+                background: 'var(--color-black-raised)',
                 boxShadow: 'var(--shadow-neu-black-sm)',
               }}
             >
