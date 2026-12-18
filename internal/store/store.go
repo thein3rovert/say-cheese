@@ -4,6 +4,7 @@ import "github.com/thein3rovert/gallery/internal/model"
 
 type Store interface {
 	SavePhoto(photo *model.Photo) error
+	GetPhotoByID(id string) (*model.Photo, error)
 	UpdatePhoto(photo *model.Photo) error
 	ListPhotos() ([]model.Photo, error)
 	DeletePhoto(id string) error

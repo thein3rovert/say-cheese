@@ -1,6 +1,6 @@
 # Binaries
-server
-gallery
+/server
+/gallery
 *.exe
 *.dll
 *.so

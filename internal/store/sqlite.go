@@ -16,14 +16,38 @@ func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	// modernc.org/sqlite performs best and avoids SQLITE_BUSY with a single pooled writer connection.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
 	if err := db.Ping(); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
+
+	pragmas := []string{
+		`PRAGMA journal_mode = WAL;`,
+		`PRAGMA busy_timeout = 5000;`,
+		`PRAGMA foreign_keys = ON;`,
+		`PRAGMA synchronous = NORMAL;`,
+	}
+	for _, p := range pragmas {
+		if _, err := db.Exec(p); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
+
 	s := &SQLiteStore{db: db}
 	if err := s.migrate(); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+func (s *SQLiteStore) Close() error {
+	return s.db.Close()
 }
 
 func (s *SQLiteStore) DB() *sql.DB {

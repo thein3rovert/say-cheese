@@ -17,11 +17,15 @@ import (
 
 // PhotoHandler wires HTTP to the photo service.
 type PhotoHandler struct {
-	svc *service.PhotoService
+	svc     *service.PhotoService
+	dataDir string
 }
 
-func NewPhotoHandler(svc *service.PhotoService) *PhotoHandler {
-	return &PhotoHandler{svc: svc}
+func NewPhotoHandler(svc *service.PhotoService, dataDir string) *PhotoHandler {
+	if dataDir == "" {
+		dataDir = "./data"
+	}
+	return &PhotoHandler{svc: svc, dataDir: dataDir}
 }
 
 func (h *PhotoHandler) ListPhotos(w http.ResponseWriter, r *http.Request) {
@@ -108,13 +112,8 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// Get data directory from env or default
-	dataDir := os.Getenv("DATA_DIR")
-	if dataDir == "" {
-		dataDir = "./data"
-	}
-	photosDir := filepath.Join(dataDir, "photos")
-	
+	photosDir := filepath.Join(h.dataDir, "photos")
+
 	if err := os.MkdirAll(photosDir, 0755); err != nil {
 		respondError(w, http.StatusInternalServerError, "could not create photos directory")
 		return
@@ -128,10 +127,16 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusInternalServerError, "could not save file")
 		return
 	}
-	defer destination.Close()
 
 	if _, err := io.Copy(destination, file); err != nil {
+		_ = destination.Close()
+		_ = os.Remove(savePath)
 		respondError(w, http.StatusInternalServerError, "could not write file")
+		return
+	}
+	if err := destination.Close(); err != nil {
+		_ = os.Remove(savePath)
+		respondError(w, http.StatusInternalServerError, "could not finalize file")
 		return
 	}
 
@@ -147,16 +152,23 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		Path:          filepath.Join("photos", filename),
 		ThumbnailPath: thumbPath,
 		Caption:       r.FormValue("caption"),
+		Tags:          []model.Tag{},
 	}
 
 	if err := h.svc.SavePhoto(photo); err != nil {
+		_ = os.Remove(savePath)
+		if thumbPath != "" {
+			_ = os.Remove(filepath.Join(h.dataDir, thumbPath))
+		}
 		respondError(w, http.StatusInternalServerError, "could not save photo metadata")
 		return
 	}
 
 	tagsValue := r.FormValue("tags")
 	if tagsValue != "" {
-		h.svc.AddTags(photo.ID, strings.Fields(tagsValue))
+		if err := h.svc.AddTags(photo.ID, strings.Fields(tagsValue)); err != nil {
+			log.Printf("Warning: failed to attach tags to %s: %v", photo.ID, err)
+		}
 	}
 
 	respondJSON(w, http.StatusCreated, photo)
@@ -179,14 +191,16 @@ func (h *PhotoHandler) DeletePhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Delete file from disk
-	dataDir := os.Getenv("DATA_DIR")
-	if dataDir == "" {
-		dataDir = "./data"
-	}
-	filePath := filepath.Join(dataDir, photo.Path)
+	// Delete original file and thumbnail from disk
+	filePath := filepath.Join(h.dataDir, photo.Path)
 	if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
 		log.Printf("Warning: could not delete file %s: %v", filePath, err)
+	}
+	if photo.ThumbnailPath != "" {
+		thumbFilePath := filepath.Join(h.dataDir, photo.ThumbnailPath)
+		if err := os.Remove(thumbFilePath); err != nil && !os.IsNotExist(err) {
+			log.Printf("Warning: could not delete thumbnail %s: %v", thumbFilePath, err)
+		}
 	}
 
 	// Delete from DB

@@ -21,8 +21,8 @@ func main() {
 		dataDir = "./data"
 	}
 	photosDir := filepath.Join(dataDir, "photos")
-	thumbsDir := filepath.Join(dataDir, "thumbs")
-	
+	thumbsDir := filepath.Join(photosDir, "thumbs")
+
 	// Ensure directories exist
 	if err := os.MkdirAll(photosDir, 0755); err != nil {
 		log.Fatalf("Failed to create photos directory: %v", err)
@@ -37,17 +37,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialise store: %v", err)
 	}
+	defer db.Close()
 
 	photoStore := store.NewPhotoStore(db.DB())
 
 	// Auto-scan photos directory on startup
-	scanPhotos(photoStore, photosDir)
+	scanPhotos(photoStore, dataDir, photosDir)
 
 	// ── Service layer ──
 	photoService := service.NewPhotoService(photoStore)
 
 	// ── Handler layer ──
-	photoHandler := handler.NewPhotoHandler(photoService)
+	photoHandler := handler.NewPhotoHandler(photoService, dataDir)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -118,7 +119,7 @@ func main() {
 }
 
 // scanPhotos walks the photos directory, registers new files, and removes orphaned DB entries
-func scanPhotos(ps *store.PhotoStore, photosDir string) {
+func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 	if _, err := os.Stat(photosDir); os.IsNotExist(err) {
 		log.Println("photos directory does not exist, skipping scan")
 		return
@@ -148,6 +149,9 @@ func scanPhotos(ps *store.PhotoStore, photosDir string) {
 	// Remove orphaned DB entries (photos deleted from disk)
 	for _, p := range existing {
 		if !onDisk[p.Path] {
+			if p.ThumbnailPath != "" {
+				_ = os.Remove(filepath.Join(dataDir, p.ThumbnailPath))
+			}
 			if err := ps.DeletePhoto(p.ID); err != nil {
 				log.Printf("Failed to remove orphaned photo %s: %v", p.Path, err)
 			} else {
@@ -166,10 +170,17 @@ func scanPhotos(ps *store.PhotoStore, photosDir string) {
 		if entry.IsDir() || entry.Name() == ".gitkeep" {
 			continue
 		}
-		
+
 		relPath := filepath.Join("photos", entry.Name())
 		if registered[relPath] {
 			continue
+		}
+
+		fullPath := filepath.Join(photosDir, entry.Name())
+		thumbPath, err := service.GenerateThumbnail(fullPath, photosDir)
+		if err != nil {
+			log.Printf("Warning: could not generate thumbnail for %s: %v", entry.Name(), err)
+			thumbPath = ""
 		}
 
 		name := entry.Name()
@@ -181,9 +192,10 @@ func scanPhotos(ps *store.PhotoStore, photosDir string) {
 		caption = strings.ReplaceAll(caption, "_", " ")
 
 		photo := &model.Photo{
-			Filename: entry.Name(),
-			Path:     relPath,
-			Caption:  caption,
+			Filename:      entry.Name(),
+			Path:          relPath,
+			ThumbnailPath: thumbPath,
+			Caption:       caption,
 		}
 		if err := ps.SavePhoto(photo); err != nil {
 			log.Printf("Failed to register %s: %v", entry.Name(), err)

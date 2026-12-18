@@ -19,18 +19,7 @@ func (svc *PhotoService) ListPhotos() ([]model.Photo, error) {
 }
 
 func (svc *PhotoService) GetPhoto(id string) (*model.Photo, error) {
-	photos, err := svc.store.ListPhotos()
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range photos {
-		if p.ID == id {
-			tags, _ := svc.store.GetPhotoTags(p.ID)
-			p.Tags = tags
-			return &p, nil
-		}
-	}
-	return nil, nil
+	return svc.store.GetPhotoByID(id)
 }
 
 func (svc *PhotoService) SavePhoto(p *model.Photo) error {
@@ -43,12 +32,15 @@ func (svc *PhotoService) UpdatePhoto(p *model.Photo) error {
 
 func (svc *PhotoService) AddTags(photoID string, tagNames []string) error {
 	for _, name := range tagNames {
-		tagID, err := svc.store.SaveTag(name)
-		if err != nil {
+		if name == "" {
 			continue
 		}
+		tagID, err := svc.store.SaveTag(name)
+		if err != nil {
+			return err
+		}
 		if err := svc.store.AddTagToPhoto(photoID, tagID); err != nil {
-			continue
+			return err
 		}
 	}
 	return nil

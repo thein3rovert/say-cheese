@@ -3,40 +3,50 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/disintegration/imaging"
 )
 
-// GenerateThumbnail creates a thumbnail with max width 800px (height auto-calculated)
-func GenerateThumbnail(photoPath string, photosDir string) (string, error) {
-	// Open the original image
-	src, err := imaging.Open(photoPath)
-	if err != nil {
-		return "", err
-	}
+const maxThumbnailWidth = 800
 
-	// Create thumbs subdirectory if it doesn't exist
+// GenerateThumbnail creates a JPEG thumbnail with max width 800px (preserving aspect ratio,
+// respecting EXIF orientation, and without upscaling smaller images).
+func GenerateThumbnail(photoPath string, photosDir string) (string, error) {
 	thumbsDir := filepath.Join(photosDir, "thumbs")
 	if err := os.MkdirAll(thumbsDir, 0755); err != nil {
 		return "", err
 	}
 
-	// Generate thumbnail filename: photo.jpg -> thumbs/photo.jpg
-	filename := filepath.Base(photoPath)
-	thumbPath := filepath.Join(thumbsDir, filename)
-
-	// Check if thumbnail already exists
-	if _, err := os.Stat(thumbPath); err == nil {
-		return filepath.Join("photos", "thumbs", filename), nil
+	// Keep existing .jpg filename unchanged; normalize other extensions (e.g. .png, .jpeg) to .jpg
+	base := filepath.Base(photoPath)
+	ext := filepath.Ext(base)
+	thumbFilename := base
+	if !strings.EqualFold(ext, ".jpg") {
+		thumbFilename = strings.TrimSuffix(base, ext) + ".jpg"
 	}
 
-	// Resize to 800px width, height auto-calculated (keeps aspect ratio)
-	thumb := imaging.Resize(src, 800, 0, imaging.Lanczos)
+	thumbPath := filepath.Join(thumbsDir, thumbFilename)
+	relThumbPath := filepath.Join("photos", "thumbs", thumbFilename)
 
-	// Save thumbnail as JPEG with 85% quality
+	// Skip decoding if thumbnail already exists on disk
+	if _, err := os.Stat(thumbPath); err == nil {
+		return relThumbPath, nil
+	}
+
+	src, err := imaging.Open(photoPath, imaging.AutoOrientation(true))
+	if err != nil {
+		return "", err
+	}
+
+	thumb := src
+	if src.Bounds().Dx() > maxThumbnailWidth {
+		thumb = imaging.Resize(src, maxThumbnailWidth, 0, imaging.Lanczos)
+	}
+
 	if err := imaging.Save(thumb, thumbPath, imaging.JPEGQuality(85)); err != nil {
 		return "", err
 	}
 
-	return filepath.Join("photos", "thumbs", filename), nil
+	return relThumbPath, nil
 }
