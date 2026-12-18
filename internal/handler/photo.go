@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -73,6 +74,46 @@ func sanitizeFilename(raw string) string {
 }
 
 func (h *PhotoHandler) ListPhotos(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Has("limit") || q.Has("offset") {
+		limit := 24
+		if raw := q.Get("limit"); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed < 1 {
+				respondError(w, http.StatusBadRequest, "invalid limit parameter")
+				return
+			}
+			if parsed > 100 {
+				parsed = 100
+			}
+			limit = parsed
+		}
+
+		offset := 0
+		if raw := q.Get("offset"); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed < 0 {
+				respondError(w, http.StatusBadRequest, "invalid offset parameter")
+				return
+			}
+			offset = parsed
+		}
+
+		photos, total, err := h.svc.ListPhotosPage(limit, offset)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "failed to list photos")
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{
+			"photos":   photos,
+			"total":    total,
+			"limit":    limit,
+			"offset":   offset,
+			"has_more": offset+len(photos) < total,
+		})
+		return
+	}
+
 	photos, err := h.svc.ListPhotos()
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "failed to list photos")

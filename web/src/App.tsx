@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Gallery from './components/Gallery'
 import { AdminLogin } from './components/AdminLogin'
-import { useUploadPhoto } from './api/photos'
+import { useBatchUpload } from './api/photos'
 import { useAuthStatus, useLogout } from './api/auth'
 
 interface AppProps {
@@ -13,8 +13,7 @@ export default function App({ isAdmin = false }: AppProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [uploadNotice, setUploadNotice] = useState<{ type: 'error' | 'success'; message: string } | null>(null)
-  const upload = useUploadPhoto()
+  const batchUpload = useBatchUpload()
   const authQuery = useAuthStatus(isAdmin)
   const logout = useLogout()
 
@@ -50,28 +49,19 @@ export default function App({ isAdmin = false }: AppProps) {
   }
 
   const handleUploadClick = () => {
-    setUploadNotice(null)
+    batchUpload.clear()
     fileInputRef.current?.click()
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      upload.mutate(file, {
-        onSuccess: () => {
-          setUploadNotice({ type: 'success', message: `Uploaded ${file.name}` })
-          window.setTimeout(() => setUploadNotice(null), 3000)
-        },
-        onError: (err) => {
-          setUploadNotice({
-            type: 'error',
-            message: err instanceof Error ? err.message : 'Upload failed',
-          })
-        },
-      })
+    const files = e.target.files ? Array.from(e.target.files) : []
+    if (files.length > 0) {
+      void batchUpload.uploadFiles(files)
     }
     e.target.value = ''
   }
+
+  const showUploadBanner = batchUpload.total > 0
 
   return (
     <div className="min-h-screen w-full bg-black-base" style={{ margin: 0, padding: 0 }}>
@@ -80,6 +70,7 @@ export default function App({ isAdmin = false }: AppProps) {
           ref={fileInputRef}
           type="file"
           accept="image/*"
+          multiple
           className="hidden"
           onChange={handleFileChange}
         />
@@ -116,10 +107,14 @@ export default function App({ isAdmin = false }: AppProps) {
                     background: 'var(--color-black-base)',
                   }}
                   aria-label="Upload"
-                  title={upload.isPending ? 'Uploading...' : 'Upload photo'}
-                  disabled={upload.isPending}
+                  title={
+                    batchUpload.isUploading
+                      ? `Uploading ${batchUpload.completed}/${batchUpload.total}...`
+                      : 'Upload photos (multi-select or drag & drop)'
+                  }
+                  disabled={batchUpload.isUploading}
                 >
-                  {upload.isPending ? (
+                  {batchUpload.isUploading ? (
                     <svg className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
@@ -225,27 +220,61 @@ export default function App({ isAdmin = false }: AppProps) {
             </div>
           </div>
         </div>
-        {uploadNotice && (
+        {showUploadBanner && (
           <div
-            className={`mt-3 flex items-center justify-between rounded-sm px-3 py-2 text-xs ${
-              uploadNotice.type === 'error'
-                ? 'border border-red-500/20 bg-red-500/10 text-red-300'
-                : 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+            className={`mt-3 rounded-sm border px-3 py-2 text-xs ${
+              batchUpload.errors.length > 0
+                ? 'border-red-500/20 bg-red-500/10 text-red-200'
+                : batchUpload.isUploading
+                  ? 'border-white/10 bg-black-surface text-white/80'
+                  : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
             }`}
           >
-            <span>{uploadNotice.message}</span>
-            <button
-              onClick={() => setUploadNotice(null)}
-              className="ml-4 text-white/60 hover:text-white"
-              aria-label="Dismiss"
-            >
-              ×
-            </button>
+            <div className="flex items-center justify-between gap-4">
+              <span>
+                {batchUpload.isUploading
+                  ? `Uploading ${batchUpload.completed} / ${batchUpload.total}...`
+                  : `Uploaded ${batchUpload.succeeded} of ${batchUpload.total} photo${batchUpload.total === 1 ? '' : 's'}${
+                      batchUpload.errors.length > 0
+                        ? ` (${batchUpload.errors.length} failed)`
+                        : ''
+                    }`}
+              </span>
+              {!batchUpload.isUploading && (
+                <button
+                  onClick={batchUpload.clear}
+                  className="text-white/60 hover:text-white"
+                  aria-label="Dismiss"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {batchUpload.isUploading && (
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full bg-white/70 transition-all duration-200"
+                  style={{
+                    width: `${Math.round((batchUpload.completed / batchUpload.total) * 100)}%`,
+                  }}
+                />
+              </div>
+            )}
+            {batchUpload.errors.length > 0 && (
+              <ul className="mt-1.5 list-disc pl-4 text-red-300">
+                {batchUpload.errors.map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </header>
       <main>
-        <Gallery isAdmin={isAdmin} />
+        <Gallery
+          isAdmin={isAdmin}
+          onUploadFiles={isAdmin ? (files) => void batchUpload.uploadFiles(files) : undefined}
+        />
       </main>
     </div>
   )

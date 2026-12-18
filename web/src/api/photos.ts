@@ -1,4 +1,5 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, useCallback } from 'react'
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Photo, Tag } from './types'
 
 export type { Photo } from './types'
@@ -6,8 +7,22 @@ export type { Tag } from './types'
 
 const API_BASE = '' // proxied via vite
 
+export interface PhotosPageResponse {
+  photos: Photo[]
+  total: number
+  limit: number
+  offset: number
+  has_more: boolean
+}
+
 async function fetchPhotos(): Promise<Photo[]> {
   const res = await fetch(`${API_BASE}/api/photos`)
+  if (!res.ok) throw new Error('Failed to fetch photos')
+  return res.json()
+}
+
+async function fetchPhotosPage(limit: number, offset: number): Promise<PhotosPageResponse> {
+  const res = await fetch(`${API_BASE}/api/photos?limit=${limit}&offset=${offset}`)
   if (!res.ok) throw new Error('Failed to fetch photos')
   return res.json()
 }
@@ -24,7 +39,7 @@ async function searchPhotos(query: string): Promise<{ photos: Photo[]; search_qu
   return res.json()
 }
 
-async function uploadPhoto(file: File): Promise<Photo> {
+export async function uploadPhoto(file: File): Promise<Photo> {
   const formData = new FormData()
   formData.append('photo', file)
 
@@ -35,7 +50,7 @@ async function uploadPhoto(file: File): Promise<Photo> {
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.error || 'Failed to upload photo')
+    throw new Error(body.error || `Failed to upload ${file.name}`)
   }
   return res.json()
 }
@@ -44,6 +59,16 @@ export function usePhotos() {
   return useQuery({
     queryKey: ['photos'],
     queryFn: fetchPhotos,
+  })
+}
+
+export function useInfinitePhotos(pageSize = 24) {
+  return useInfiniteQuery({
+    queryKey: ['photos', 'infinite', pageSize],
+    queryFn: ({ pageParam }) => fetchPhotosPage(pageSize, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more ? lastPage.offset + lastPage.photos.length : undefined,
   })
 }
 
@@ -98,6 +123,70 @@ export function useUploadPhoto() {
       queryClient.invalidateQueries({ queryKey: ['tags'] })
     },
   })
+}
+
+export interface BatchUploadState {
+  isUploading: boolean
+  total: number
+  completed: number
+  succeeded: number
+  errors: string[]
+}
+
+export function useBatchUpload() {
+  const queryClient = useQueryClient()
+  const [state, setState] = useState<BatchUploadState>({
+    isUploading: false,
+    total: 0,
+    completed: 0,
+    succeeded: 0,
+    errors: [],
+  })
+
+  const clear = useCallback(() => {
+    setState({ isUploading: false, total: 0, completed: 0, succeeded: 0, errors: [] })
+  }, [])
+
+  const uploadFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return
+      setState({
+        isUploading: true,
+        total: files.length,
+        completed: 0,
+        succeeded: 0,
+        errors: [],
+      })
+
+      let succeeded = 0
+      const errors: string[] = []
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+        try {
+          await uploadPhoto(file)
+          succeeded++
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : `Failed to upload ${file.name}`)
+        }
+        setState({
+          isUploading: i + 1 < files.length,
+          total: files.length,
+          completed: i + 1,
+          succeeded,
+          errors: [...errors],
+        })
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['photos'] }),
+        queryClient.invalidateQueries({ queryKey: ['tags'] }),
+      ])
+    },
+    [queryClient],
+  )
+
+  return { ...state, uploadFiles, clear }
 }
 
 export function useDeletePhoto() {

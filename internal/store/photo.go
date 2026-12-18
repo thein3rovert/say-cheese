@@ -182,6 +182,35 @@ func (s *PhotoStore) ListPhotos() ([]model.Photo, error) {
 	return photos, nil
 }
 
+func (s *PhotoStore) ListPhotosPage(limit, offset int) ([]model.Photo, int, error) {
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM photos`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := s.db.Query(`SELECT `+photoCols+` FROM photos ORDER BY created_at DESC LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	photos := []model.Photo{}
+	for rows.Next() {
+		p, err := scanPhoto(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		photos = append(photos, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if err := s.loadTagsForPhotos(photos); err != nil {
+		return nil, 0, err
+	}
+	return photos, total, nil
+}
+
 func (s *PhotoStore) SaveTag(name string) (int64, error) {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO tags (name) VALUES (?)`, name)
 	if err != nil {

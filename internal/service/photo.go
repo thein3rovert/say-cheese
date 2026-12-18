@@ -18,6 +18,10 @@ func (svc *PhotoService) ListPhotos() ([]model.Photo, error) {
 	return svc.store.ListPhotos()
 }
 
+func (svc *PhotoService) ListPhotosPage(limit, offset int) ([]model.Photo, int, error) {
+	return svc.store.ListPhotosPage(limit, offset)
+}
+
 func (svc *PhotoService) GetPhoto(id string) (*model.Photo, error) {
 	return svc.store.GetPhotoByID(id)
 }

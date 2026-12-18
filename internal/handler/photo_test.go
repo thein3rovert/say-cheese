@@ -2,7 +2,9 @@ package handler
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/thein3rovert/gallery/internal/model"
 	"github.com/thein3rovert/gallery/internal/service"
@@ -211,5 +214,69 @@ func TestUploadPhotoRejectsNonImageAndOversizedFiles(t *testing.T) {
 	h.UploadPhoto(rec2, req2)
 	if rec2.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 for oversized upload, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestListPhotosPagination(t *testing.T) {
+	dataDir := t.TempDir()
+	sqlStore, err := store.NewSQLiteStore(filepath.Join(dataDir, "gallery.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlStore.Close()
+
+	ps := store.NewPhotoStore(sqlStore.DB())
+	for i := 0; i < 5; i++ {
+		if err := ps.SavePhoto(&model.Photo{
+			Filename:  fmt.Sprintf("p%d.jpg", i),
+			Path:      fmt.Sprintf("photos/p%d.jpg", i),
+			Caption:   fmt.Sprintf("Photo %d", i),
+			CreatedAt: time.Now().Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := NewPhotoHandler(service.NewPhotoService(ps), dataDir)
+
+	// Bare /api/photos still returns JSON array for backwards compatibility
+	rec := httptest.NewRecorder()
+	h.ListPhotos(rec, httptest.NewRequest(http.MethodGet, "/api/photos", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var all []model.Photo
+	if err := json.Unmarshal(rec.Body.Bytes(), &all); err != nil || len(all) != 5 {
+		t.Fatalf("expected array of 5 photos, got len=%d err=%v", len(all), err)
+	}
+
+	// Paginated page 1
+	rec = httptest.NewRecorder()
+	h.ListPhotos(rec, httptest.NewRequest(http.MethodGet, "/api/photos?limit=2&offset=0", nil))
+	var page1 struct {
+		Photos  []model.Photo `json:"photos"`
+		Total   int           `json:"total"`
+		HasMore bool          `json:"has_more"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page1); err != nil {
+		t.Fatal(err)
+	}
+	if len(page1.Photos) != 2 || page1.Total != 5 || !page1.HasMore {
+		t.Fatalf("unexpected page1: %+v", page1)
+	}
+
+	// Paginated final page
+	rec = httptest.NewRecorder()
+	h.ListPhotos(rec, httptest.NewRequest(http.MethodGet, "/api/photos?limit=2&offset=4", nil))
+	var page3 struct {
+		Photos  []model.Photo `json:"photos"`
+		Total   int           `json:"total"`
+		HasMore bool          `json:"has_more"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page3); err != nil {
+		t.Fatal(err)
+	}
+	if len(page3.Photos) != 1 || page3.Total != 5 || page3.HasMore {
+		t.Fatalf("unexpected page3: %+v", page3)
 	}
 }

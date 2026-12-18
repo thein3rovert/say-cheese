@@ -102,30 +102,32 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black-base/90 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black-base/90 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
       <div
-        className="w-full max-w-lg overflow-hidden bg-black-surface"
+        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-black-surface sm:max-h-[90vh] sm:max-w-lg sm:rounded-xl"
         style={{
-          borderRadius: 'var(--radius-lg)',
           boxShadow: 'var(--shadow-neu-black-inset)',
-          maxHeight: '90vh',
-          overflowY: 'auto',
         }}
       >
-        <div
-          className="flex items-center justify-between border-b border-white/5"
-          style={{
-            padding: 'var(--spacing-4) var(--spacing-6)',
-          }}
-        >
-          <h2 className="text-base font-medium text-white/90">Edit Photo</h2>
+        {/* Sticky Header */}
+        <div className="flex shrink-0 items-center justify-between border-b border-white/5 px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <img
+              src={`/${photo.thumbnail_path || photo.path}`}
+              alt=""
+              className="h-9 w-9 rounded-sm object-cover"
+            />
+            <h2 className="text-base font-medium text-white/90">Edit Photo</h2>
+          </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-white/60 transition-colors hover:text-white/90"
+            aria-label="Close"
+            className="p-1 text-white/60 transition-colors hover:text-white/90"
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -133,8 +135,9 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ padding: 'var(--spacing-6)' }}>
-          <div className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          {/* Scrollable Form Body */}
+          <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
             <div>
               <label style={labelStyle}>Title</label>
               <input
@@ -146,7 +149,7 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Combobox
                 label="Camera"
                 value={form.camera}
@@ -163,31 +166,33 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
               <Combobox
                 label="Aperture"
                 value={form.aperture}
                 onChange={(value) => handleChange('aperture', value)}
                 options={COMMON_APERTURES}
-                placeholder="F/2.8"
+                placeholder="f/2.8"
               />
               <Combobox
                 label="Shutter"
                 value={form.shutter_speed}
                 onChange={(value) => handleChange('shutter_speed', value)}
                 options={COMMON_SHUTTERS}
-                placeholder="1/500S"
+                placeholder="1/500s"
               />
-              <Combobox
-                label="ISO"
-                value={form.iso}
-                onChange={(value) => handleChange('iso', value)}
-                options={COMMON_ISOS}
-                placeholder="400"
-              />
+              <div className="col-span-2 sm:col-span-1">
+                <Combobox
+                  label="ISO"
+                  value={form.iso}
+                  onChange={(value) => handleChange('iso', value)}
+                  options={COMMON_ISOS}
+                  placeholder="400"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Combobox
                 label="Location"
                 value={form.location}
@@ -280,39 +285,28 @@ export function EditModal({ photo, onClose, onSave, isSaving, error }: EditModal
                 </div>
               )}
             </div>
+
+            {error && (
+              <div className="rounded-sm border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {error}
+              </div>
+            )}
           </div>
 
-          {error && (
-            <div className="mt-4 rounded-sm border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-              {error}
-            </div>
-          )}
-
-          <div
-            className="flex justify-end gap-3 border-t border-white/5"
-            style={{ marginTop: 'var(--spacing-6)', paddingTop: 'var(--spacing-4)' }}
-          >
+          {/* Sticky Footer */}
+          <div className="flex shrink-0 justify-end gap-3 border-t border-white/5 bg-black-surface px-5 py-3.5 sm:px-6">
             <button
               type="button"
               onClick={onClose}
-              className="text-sm text-white/60 transition-colors hover:text-white/90"
-              style={{
-                padding: 'var(--spacing-2) var(--spacing-4)',
-                borderRadius: 'var(--radius-sm)',
-              }}
+              className="rounded-sm px-4 py-2 text-sm text-white/60 transition-colors hover:text-white/90"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="text-sm font-medium text-white/90 transition-colors hover:text-white disabled:opacity-50"
-              style={{
-                padding: 'var(--spacing-2) var(--spacing-4)',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--color-black-raised)',
-                boxShadow: 'var(--shadow-neu-black-sm)',
-              }}
+              className="rounded-sm bg-black-raised px-4 py-2 text-sm font-medium text-white/90 transition-colors hover:text-white disabled:opacity-50"
+              style={{ boxShadow: 'var(--shadow-neu-black-sm)' }}
             >
               {isSaving ? 'Saving...' : 'Save'}
             </button>

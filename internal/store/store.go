@@ -7,6 +7,7 @@ type Store interface {
 	GetPhotoByID(id string) (*model.Photo, error)
 	UpdatePhoto(photo *model.Photo) error
 	ListPhotos() ([]model.Photo, error)
+	ListPhotosPage(limit, offset int) ([]model.Photo, int, error)
 	DeletePhoto(id string) error
 	SaveTag(name string) (int64, error)
 	AddTagToPhoto(photoID string, tagID int64) error

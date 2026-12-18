@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Photo } from '../api/photos'
 
 function photoUrl(path: string) {
@@ -6,7 +6,9 @@ function photoUrl(path: string) {
 }
 
 interface LightboxProps {
-  photo: Photo
+  photos: Photo[]
+  currentIndex: number
+  onSelectIndex: (index: number) => void
   onClose: () => void
   onDelete?: (id: string) => void
   onEdit?: (photo: Photo) => void
@@ -17,7 +19,9 @@ interface LightboxProps {
 }
 
 export function Lightbox({
-  photo,
+  photos,
+  currentIndex,
+  onSelectIndex,
   onClose,
   onDelete,
   onEdit,
@@ -26,11 +30,31 @@ export function Lightbox({
   isDeleting = false,
   deleteError = null,
 }: LightboxProps) {
+  const photo = photos[currentIndex]
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [fullLoaded, setFullLoaded] = useState(false)
+  const [showInfo, setShowInfo] = useState(true)
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+
+  const hasPrev = currentIndex > 0
+  const hasNext = currentIndex < photos.length - 1
 
   useEffect(() => {
     setConfirmingDelete(false)
-  }, [photo.id])
+    setFullLoaded(false)
+  }, [photo?.id])
+
+  // Silently preload adjacent full-resolution images for instant prev/next flipping
+  useEffect(() => {
+    const preload = (idx: number) => {
+      const target = photos[idx]
+      if (!target) return
+      const img = new Image()
+      img.src = photoUrl(target.path)
+    }
+    if (hasNext) preload(currentIndex + 1)
+    if (hasPrev) preload(currentIndex - 1)
+  }, [photos, currentIndex, hasNext, hasPrev])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -40,6 +64,12 @@ export function Lightbox({
         } else {
           onClose()
         }
+      } else if (e.key === 'ArrowLeft' && hasPrev) {
+        onSelectIndex(currentIndex - 1)
+      } else if (e.key === 'ArrowRight' && hasNext) {
+        onSelectIndex(currentIndex + 1)
+      } else if (e.key === 'i' || e.key === 'I') {
+        setShowInfo((prev) => !prev)
       }
     }
     document.addEventListener('keydown', handleKeyDown)
@@ -48,182 +78,239 @@ export function Lightbox({
       document.removeEventListener('keydown', handleKeyDown)
       document.body.style.overflow = ''
     }
-  }, [onClose, confirmingDelete])
+  }, [onClose, confirmingDelete, hasPrev, hasNext, currentIndex, onSelectIndex])
+
+  if (!photo) return null
 
   const hasMeta = Boolean(
     photo.caption ||
       photo.description ||
       photo.camera ||
       photo.lens ||
+      photo.aperture ||
+      photo.shutter_speed ||
+      photo.iso ||
       photo.location ||
       photo.date_taken ||
       (photo.tags && photo.tags.length > 0),
   )
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    }
+  }
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!touchStartRef.current || e.changedTouches.length !== 1) return
+    const dx = e.changedTouches[0].clientX - touchStartRef.current.x
+    const dy = e.changedTouches[0].clientY - touchStartRef.current.y
+    touchStartRef.current = null
+
+    // Only treat primarily horizontal swipes > 50px as navigation
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0 && hasNext) {
+        onSelectIndex(currentIndex + 1)
+      } else if (dx > 0 && hasPrev) {
+        onSelectIndex(currentIndex - 1)
+      }
+    }
+  }
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black-base/95 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black-base/95 p-2 backdrop-blur-sm sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
     >
-      <div
-        className="relative max-h-[90vh] max-w-[90vw] overflow-hidden bg-black-surface"
-        style={{
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-neu-black-inset)',
-        }}
-      >
-        {/* Close button */}
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute top-4 z-10 rounded-full p-2 text-white/60 transition-colors hover:text-white/90"
-          style={{
-            right: 'var(--spacing-4)',
-            width: 'var(--modal-btn-size)',
-            height: 'var(--modal-btn-size)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: 'var(--shadow-neu-black-inset)',
-            background: 'var(--color-black-base)',
-          }}
-        >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+      {/* Top toolbar */}
+      <div className="mb-2 flex w-full max-w-[94vw] items-center justify-between gap-2 sm:mb-3 sm:max-w-[90vw]">
+        <div className="flex items-center gap-2">
+          {photos.length > 1 && (
+            <span className="mono rounded-full bg-black-surface px-3 py-1 text-xs text-white/60">
+              {currentIndex + 1} / {photos.length}
+            </span>
+          )}
+          {isAdmin && onDelete && (
+            <>
+              {!confirmingDelete ? (
+                <button
+                  onClick={() => setConfirmingDelete(true)}
+                  aria-label="Delete photo"
+                  title="Delete photo"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-black-surface text-red-400 transition-colors hover:text-red-300"
+                  style={{ boxShadow: 'var(--shadow-neu-black-inset-sm)' }}
+                >
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 rounded-full border border-red-500/30 bg-black-surface px-3 py-1 text-xs">
+                  <span className="text-white/80">Delete?</span>
+                  <button
+                    onClick={() => onDelete(photo.id)}
+                    disabled={isDeleting}
+                    className="rounded-full bg-red-500/20 px-2.5 py-0.5 font-medium text-red-300 hover:bg-red-500/30 disabled:opacity-50"
+                  >
+                    {isDeleting ? 'Deleting...' : 'Confirm'}
+                  </button>
+                  <button
+                    onClick={() => setConfirmingDelete(false)}
+                    disabled={isDeleting}
+                    className="rounded-full px-2 py-0.5 text-white/60 hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
 
-        {/* Edit button - Admin only */}
-        {isAdmin && onEdit && (
+        <div className="flex items-center gap-2">
+          {hasMeta && (
+            <button
+              onClick={() => setShowInfo((prev) => !prev)}
+              aria-label={showInfo ? 'Hide details' : 'Show details'}
+              title="Toggle photo info (I)"
+              className={`flex h-9 w-9 items-center justify-center rounded-full bg-black-surface transition-colors ${
+                showInfo ? 'text-white' : 'text-white/50 hover:text-white/80'
+              }`}
+              style={{ boxShadow: 'var(--shadow-neu-black-inset-sm)' }}
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </button>
+          )}
+          {isAdmin && onEdit && (
+            <button
+              onClick={() => onEdit(photo)}
+              aria-label="Edit photo"
+              title="Edit photo"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-black-surface text-white/70 transition-colors hover:text-white"
+              style={{ boxShadow: 'var(--shadow-neu-black-inset-sm)' }}
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+            </button>
+          )}
           <button
-            onClick={() => onEdit(photo)}
-            aria-label="Edit photo"
-            className="absolute top-4 z-10 rounded-full p-2 text-white/60 transition-colors hover:text-white/90"
-            style={{
-              right: 'var(--modal-btn-offset)',
-              width: 'var(--modal-btn-size)',
-              height: 'var(--modal-btn-size)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: 'var(--shadow-neu-black-inset)',
-              background: 'var(--color-black-base)',
-            }}
+            onClick={onClose}
+            aria-label="Close"
+            title="Close (Esc)"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black-surface text-white/70 transition-colors hover:text-white"
+            style={{ boxShadow: 'var(--shadow-neu-black-inset-sm)' }}
+          >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {deleteError && (
+        <div className="mb-2 w-full max-w-[90vw] rounded-sm border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {deleteError}
+        </div>
+      )}
+
+      {/* Stage with prev/next buttons and blur-up progressive image */}
+      <div className="relative flex max-h-[75vh] w-full max-w-[94vw] flex-1 items-center justify-center sm:max-w-[90vw]">
+        {hasPrev && (
+          <button
+            onClick={() => onSelectIndex(currentIndex - 1)}
+            aria-label="Previous photo"
+            className="absolute left-1 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white/80 backdrop-blur-xs transition hover:bg-black/85 hover:text-white sm:left-3"
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
           </button>
         )}
 
-        {/* Delete controls - Admin only (in-app confirmation) */}
-        {isAdmin && onDelete && (
-          <div className="absolute top-4 z-10 flex items-center gap-2" style={{ left: 'var(--spacing-4)' }}>
-            {!confirmingDelete ? (
-              <button
-                onClick={() => setConfirmingDelete(true)}
-                aria-label="Delete photo"
-                className="rounded-full p-2 text-red-400 transition-colors hover:text-red-300"
-                style={{
-                  width: 'var(--modal-btn-size)',
-                  height: 'var(--modal-btn-size)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: 'var(--shadow-neu-black-inset)',
-                  background: 'var(--color-black-base)',
-                }}
-              >
-                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                </svg>
-              </button>
-            ) : (
-              <div
-                className="flex items-center gap-2 rounded-full border border-red-500/30 bg-black-base/95 px-3 py-1.5 text-xs"
-                style={{ boxShadow: 'var(--shadow-overlay-sm)' }}
-              >
-                <span className="text-white/80">Delete?</span>
-                <button
-                  onClick={() => onDelete(photo.id)}
-                  disabled={isDeleting}
-                  className="rounded-full bg-red-500/20 px-2.5 py-0.5 font-medium text-red-300 transition-colors hover:bg-red-500/30 disabled:opacity-50"
-                >
-                  {isDeleting ? 'Deleting...' : 'Confirm'}
-                </button>
-                <button
-                  onClick={() => setConfirmingDelete(false)}
-                  disabled={isDeleting}
-                  className="rounded-full px-2 py-0.5 text-white/60 transition-colors hover:text-white"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        <div
+          className="relative flex max-h-[75vh] max-w-full items-center justify-center overflow-hidden rounded-lg bg-black-surface"
+          style={{ boxShadow: 'var(--shadow-neu-black-inset)' }}
+        >
+          {/* Blurred thumbnail placeholder displayed immediately while full-res loads */}
+          {photo.thumbnail_path && !fullLoaded && (
+            <img
+              src={photoUrl(photo.thumbnail_path)}
+              alt=""
+              aria-hidden="true"
+              className="max-h-[75vh] max-w-[94vw] scale-105 object-contain blur-md sm:max-w-[86vw]"
+            />
+          )}
 
-        {deleteError && (
-          <div className="absolute inset-x-4 top-16 z-10 rounded-sm border border-red-500/30 bg-black-base/90 px-3 py-2 text-xs text-red-300">
-            {deleteError}
-          </div>
-        )}
+          {/* Full resolution image crossfading smoothly on load */}
+          <img
+            key={photo.id}
+            src={photoUrl(photo.path)}
+            alt={photo.caption}
+            onLoad={() => setFullLoaded(true)}
+            className={`${
+              photo.thumbnail_path && !fullLoaded ? 'absolute inset-0 h-full w-full' : ''
+            } max-h-[75vh] max-w-[94vw] object-contain transition-opacity duration-300 sm:max-w-[86vw] ${
+              fullLoaded || !photo.thumbnail_path ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </div>
 
-        {/* Image */}
-        <img
-          src={photoUrl(photo.path)}
-          alt={photo.caption}
-          className="max-h-[80vh] max-w-[90vw] object-contain"
-        />
-
-        {/* Caption & metadata overlay at bottom */}
-        {hasMeta && (
-          <div
-            className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent"
-            style={{ padding: 'var(--spacing-6)' }}
+        {hasNext && (
+          <button
+            onClick={() => onSelectIndex(currentIndex + 1)}
+            aria-label="Next photo"
+            className="absolute right-1 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white/80 backdrop-blur-xs transition hover:bg-black/85 hover:text-white sm:right-3"
           >
-            {photo.caption && (
-              <p className="text-base font-medium text-white/90">{photo.caption}</p>
-            )}
-            {photo.description && (
-              <p className="mt-1 text-sm text-white/75">{photo.description}</p>
-            )}
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/60">
-              {photo.camera && <span>{photo.camera}</span>}
-              {photo.lens && <span>{photo.lens}</span>}
-              {photo.aperture && <span>{photo.aperture}</span>}
-              {photo.shutter_speed && <span>{photo.shutter_speed}</span>}
-              {photo.iso && <span>ISO {photo.iso}</span>}
-              {photo.location && <span>{photo.location}</span>}
-              {photo.date_taken && <span>{photo.date_taken}</span>}
-            </div>
-            {photo.tags && photo.tags.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {photo.tags.map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => onTagClick?.(tag.name)}
-                    className="text-xs text-white/75 transition-colors hover:bg-white/20 hover:text-white"
-                    style={{
-                      paddingLeft: 'var(--spacing-2)',
-                      paddingRight: 'var(--spacing-2)',
-                      paddingTop: 'var(--spacing-1)',
-                      paddingBottom: 'var(--spacing-1)',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'rgba(255,255,255,0.1)',
-                    }}
-                  >
-                    #{tag.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
         )}
       </div>
+
+      {/* Dedicated info panel below image (never overlaps photo on mobile, toggleable with I / info icon) */}
+      {hasMeta && showInfo && (
+        <div className="mt-3 w-full max-w-[94vw] rounded-md border border-white/5 bg-black-surface/90 px-4 py-3 sm:max-w-3xl">
+          {photo.caption && (
+            <p className="text-sm font-medium text-white/95 sm:text-base">{photo.caption}</p>
+          )}
+          {photo.description && (
+            <p className="mt-1 text-xs text-white/75 sm:text-sm">{photo.description}</p>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/55">
+            {photo.camera && <span>{photo.camera}</span>}
+            {photo.lens && <span>{photo.lens}</span>}
+            {photo.aperture && <span>{photo.aperture}</span>}
+            {photo.shutter_speed && <span>{photo.shutter_speed}</span>}
+            {photo.iso && <span>ISO {photo.iso}</span>}
+            {photo.location && <span>{photo.location}</span>}
+            {photo.date_taken && <span>{photo.date_taken}</span>}
+          </div>
+          {photo.tags && photo.tags.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {photo.tags.map((tag) => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() => onTagClick?.(tag.name)}
+                  className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/75 transition-colors hover:bg-white/20 hover:text-white"
+                >
+                  #{tag.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
