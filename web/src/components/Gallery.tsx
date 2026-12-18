@@ -27,12 +27,78 @@ function photoUrl(path: string) {
   return `/${path}`
 }
 
+function cleanCaption(caption?: string): string {
+  if (!caption) return ''
+  return caption.replace(/\s*\(\s*\d+\s+of\s+\d+\s*\)\s*$/i, '').trim()
+}
+
 function photoAspectRatio(photo: Photo): number {
   if (photo.width > 0 && photo.height > 0) {
     return photo.width / photo.height
   }
   return 1.5 // default 3:2 aspect ratio when dimensions are unknown
 }
+
+function ProgressiveGridImage({ photo }: { photo: Photo }) {
+  const [loaded, setLoaded] = useState(false)
+  const imgRef = useRef<HTMLImageElement | null>(null)
+  const src = photoUrl(photo.thumbnail_path || photo.path)
+
+  useEffect(() => {
+    setLoaded(false)
+    let raf1 = 0
+    let raf2 = 0
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      // Paint one blurred frame first so even warm refreshes smoothly unblur into focus
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setLoaded(true))
+      })
+    }
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+    }
+  }, [src])
+
+  return (
+    <>
+      {/* Inline ~24px LQIP blur placeholder renders at 0ms before the grid thumbnail finishes loading */}
+      {photo.blur_data_url ? (
+        <img
+          src={photo.blur_data_url}
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-xl transition-opacity duration-700 ease-out motion-reduce:transition-none ${
+            loaded ? 'opacity-0' : 'opacity-100'
+          }`}
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 bg-white/[0.03] transition-opacity duration-500 ${
+            loaded ? 'opacity-0' : 'animate-pulse opacity-100'
+          }`}
+        />
+      )}
+
+      <img
+        ref={imgRef}
+        src={src}
+        alt={photo.caption}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        className={`relative block h-full w-full object-cover transition-[opacity,filter,transform] duration-500 ease-out motion-reduce:transition-none ${
+          loaded
+            ? 'scale-100 blur-0 opacity-100 group-hover:scale-105'
+            : 'scale-[1.03] blur-md opacity-0'
+        }`}
+      />
+    </>
+  )
+}
+
+const SKELETON_RATIOS = [0.67, 1.5, 0.75, 0.67, 1.5, 0.67, 0.8, 1.5, 0.67]
 
 interface GalleryProps {
   isAdmin?: boolean
@@ -201,40 +267,43 @@ export default function Gallery({ isAdmin = false, onUploadFiles }: GalleryProps
     }
   }
 
-  const renderOverlay = (photo: Photo) => (
-    <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent p-3 opacity-100 transition-opacity sm:p-4 sm:opacity-0 sm:group-hover:opacity-100">
-      <p className="truncate text-xs font-medium text-white/90 sm:text-sm">{photo.caption}</p>
-      {photo.description && (
-        <p className="mt-1 hidden line-clamp-2 text-xs text-white/70 sm:block">
-          {photo.description}
-        </p>
-      )}
-      <div className="mt-1 hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/60 sm:mt-2 sm:flex">
-        {photo.camera && <span>{photo.camera}</span>}
-        {photo.lens && <span>{photo.lens}</span>}
-        {photo.aperture && <span>{photo.aperture}</span>}
-        {photo.shutter_speed && <span>{photo.shutter_speed}</span>}
-        {photo.iso && <span>ISO {photo.iso}</span>}
-      </div>
-      {photo.tags && photo.tags.length > 0 && (
-        <div className="mt-1.5 hidden flex-wrap gap-1.5 sm:mt-2 sm:flex">
-          {photo.tags.map((tag: Tag) => (
-            <button
-              key={tag.id}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                handleTagClick(tag.name)
-              }}
-              className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/75 transition-colors hover:bg-white/20 hover:text-white"
-            >
-              #{tag.name}
-            </button>
-          ))}
+  const renderOverlay = (photo: Photo) => {
+    const title = cleanCaption(photo.caption)
+    return (
+      <div className="hidden absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent p-4 opacity-0 transition-opacity sm:block sm:group-hover:opacity-100">
+        {title && <p className="truncate text-sm font-medium text-white/90">{title}</p>}
+        {photo.description && (
+          <p className="mt-1 line-clamp-2 text-xs text-white/70">
+            {photo.description}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/60">
+          {photo.camera && <span>{photo.camera}</span>}
+          {photo.lens && <span>{photo.lens}</span>}
+          {photo.aperture && <span>{photo.aperture}</span>}
+          {photo.shutter_speed && <span>{photo.shutter_speed}</span>}
+          {photo.iso && <span>ISO {photo.iso}</span>}
         </div>
-      )}
-    </div>
-  )
+        {photo.tags && photo.tags.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {photo.tags.map((tag: Tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleTagClick(tag.name)
+                }}
+                className="rounded-md bg-white/10 px-2 py-0.5 text-xs text-white/75 transition-colors hover:bg-white/20 hover:text-white"
+              >
+                #{tag.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div
@@ -328,7 +397,26 @@ export default function Gallery({ isAdmin = false, onUploadFiles }: GalleryProps
       </div>
 
       {isLoading && (
-        <div className="py-20 text-center text-sm text-white/40">Loading...</div>
+        <div
+          style={{
+            paddingTop: 'var(--photo-grid-padding-top)',
+            paddingLeft: 'var(--photo-grid-padding-x)',
+            paddingRight: 'var(--photo-grid-padding-x)',
+          }}
+        >
+          <div className="columns-2 gap-2 md:columns-3">
+            {SKELETON_RATIOS.map((ratio, idx) => (
+              <div
+                key={idx}
+                className="mb-2 break-inside-avoid animate-pulse rounded-(--photo-card-radius) bg-black-surface"
+                style={{
+                  aspectRatio: `${ratio}`,
+                  boxShadow: 'var(--shadow-neu-black-inset)',
+                }}
+              />
+            ))}
+          </div>
+        </div>
       )}
 
       {isError && (
@@ -367,12 +455,7 @@ export default function Gallery({ isAdmin = false, onUploadFiles }: GalleryProps
                     }}
                     onClick={() => handlePhotoClick(index)}
                   >
-                    <img
-                      src={photoUrl(photo.thumbnail_path || photo.path)}
-                      alt={photo.caption}
-                      loading="lazy"
-                      className="block h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+                    <ProgressiveGridImage photo={photo} />
                     {renderOverlay(photo)}
                   </div>
                 )
@@ -396,12 +479,7 @@ export default function Gallery({ isAdmin = false, onUploadFiles }: GalleryProps
                     }}
                     onClick={() => handlePhotoClick(index)}
                   >
-                    <img
-                      src={photoUrl(photo.thumbnail_path || photo.path)}
-                      alt={photo.caption}
-                      loading="lazy"
-                      className="block h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+                    <ProgressiveGridImage photo={photo} />
                     {renderOverlay(photo)}
                   </div>
                 )
@@ -420,12 +498,7 @@ export default function Gallery({ isAdmin = false, onUploadFiles }: GalleryProps
                   }}
                   onClick={() => handlePhotoClick(index)}
                 >
-                  <img
-                    src={photoUrl(photo.thumbnail_path || photo.path)}
-                    alt={photo.caption}
-                    loading="lazy"
-                    className="block h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  />
+                  <ProgressiveGridImage photo={photo} />
                   {renderOverlay(photo)}
                 </div>
               ))}

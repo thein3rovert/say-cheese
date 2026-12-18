@@ -55,8 +55,8 @@ func TestScanPhotosGeneratesThumbnailsAndCleansOrphans(t *testing.T) {
 	if len(photos) != 1 {
 		t.Fatalf("expected 1 registered photo, got %d", len(photos))
 	}
-	if photos[0].ThumbnailPath == "" || photos[0].PreviewPath == "" {
-		t.Fatalf("expected thumbnail_path and preview_path to be populated by scanPhotos")
+	if photos[0].ThumbnailPath == "" || photos[0].PreviewPath == "" || photos[0].BlurDataURL == "" {
+		t.Fatalf("expected thumbnail_path, preview_path, and blur_data_url to be populated by scanPhotos")
 	}
 	thumbFull := filepath.Join(dataDir, photos[0].ThumbnailPath)
 	previewFull := filepath.Join(dataDir, photos[0].PreviewPath)

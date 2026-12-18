@@ -9,6 +9,7 @@ export interface Photo {
   path: string
   thumbnail_path: string
   preview_path: string
+  blur_data_url?: string
   width: number
   height: number
   caption: string

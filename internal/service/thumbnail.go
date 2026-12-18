@@ -1,7 +1,10 @@
 package service
 
 import (
+	"bytes"
+	"encoding/base64"
 	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 const (
 	maxThumbnailWidth = 800
 	maxPreviewEdge    = 2048
+	blurPlaceholderW  = 24
 )
 
 func variantFilename(photoPath string) string {
@@ -75,15 +79,39 @@ func GeneratePreview(photoPath string, photosDir string) (string, error) {
 	return relPreviewPath, nil
 }
 
-// GenerateVariants decodes the source image at most once to generate both grid thumbnail and Lightbox preview.
-func GenerateVariants(photoPath string, photosDir string) (thumbRel string, previewRel string, err error) {
+// GenerateBlurDataURL encodes a tiny ~24px JPEG LQIP data URI for instant blur-up grid rendering.
+func GenerateBlurDataURL(src image.Image) (string, error) {
+	tiny := src
+	if src.Bounds().Dx() > blurPlaceholderW {
+		tiny = imaging.Resize(src, blurPlaceholderW, 0, imaging.Linear)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, tiny, &jpeg.Options{Quality: 45}); err != nil {
+		return "", err
+	}
+	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+// GenerateBlurDataURLFromFile decodes an image (preferring a small thumbnail when available)
+// and returns a tiny base64 JPEG data URI.
+func GenerateBlurDataURLFromFile(imgPath string) (string, error) {
+	src, err := imaging.Open(imgPath, imaging.AutoOrientation(true))
+	if err != nil {
+		return "", err
+	}
+	return GenerateBlurDataURL(src)
+}
+
+// GenerateVariants decodes the source image at most once to generate grid thumbnail,
+// Lightbox preview, and tiny inline LQIP blur placeholder.
+func GenerateVariants(photoPath string, photosDir string) (thumbRel string, previewRel string, blurDataURL string, err error) {
 	thumbsDir := filepath.Join(photosDir, "thumbs")
 	previewsDir := filepath.Join(photosDir, "previews")
 	if err := os.MkdirAll(thumbsDir, 0755); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := os.MkdirAll(previewsDir, 0755); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	filename := variantFilename(photoPath)
@@ -98,25 +126,34 @@ func GenerateVariants(photoPath string, photosDir string) (thumbRel string, prev
 	needPreview := previewErr != nil
 
 	if !needThumb && !needPreview {
-		return thumbRel, previewRel, nil
+		// Decode the tiny 800px thumbnail instead of the full original to compute the 24px LQIP rapidly.
+		blur, blurErr := GenerateBlurDataURLFromFile(thumbPath)
+		if blurErr != nil {
+			blur = ""
+		}
+		return thumbRel, previewRel, blur, nil
 	}
 
 	src, err := imaging.Open(photoPath, imaging.AutoOrientation(true))
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	if needPreview {
 		if err := savePreviewFromImage(src, previewPath); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 	}
 	if needThumb {
 		if err := saveThumbnailFromImage(src, thumbPath); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 	}
-	return thumbRel, previewRel, nil
+	blur, blurErr := GenerateBlurDataURL(src)
+	if blurErr == nil {
+		blurDataURL = blur
+	}
+	return thumbRel, previewRel, blurDataURL, nil
 }
 
 func saveThumbnailFromImage(src image.Image, destPath string) error {

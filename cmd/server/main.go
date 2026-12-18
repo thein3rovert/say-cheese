@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -184,6 +185,12 @@ func buildMux(photoHandler *handler.PhotoHandler, authMgr *auth.Manager, photosD
 }
 
 // scanPhotos walks the photos directory, registers new files, and removes orphaned DB entries
+var exportCountSuffix = regexp.MustCompile(`(?i)\s*\(\s*\d+\s+of\s+\d+\s*\)\s*$`)
+
+func cleanCaptionText(s string) string {
+	return strings.TrimSpace(exportCountSuffix.ReplaceAllString(s, ""))
+}
+
 func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 	if _, err := os.Stat(photosDir); os.IsNotExist(err) {
 		log.Println("photos directory does not exist, skipping scan")
@@ -238,8 +245,8 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 		fullPath := filepath.Join(dataDir, p.Path)
 		updated := false
 
-		if p.ThumbnailPath == "" || p.PreviewPath == "" {
-			thumbPath, previewPath, err := service.GenerateVariants(fullPath, photosDir)
+		if p.ThumbnailPath == "" || p.PreviewPath == "" || p.BlurDataURL == "" {
+			thumbPath, previewPath, blurDataURL, err := service.GenerateVariants(fullPath, photosDir)
 			if err != nil {
 				log.Printf("Warning: could not backfill variants for %s: %v", p.Filename, err)
 			} else {
@@ -249,6 +256,10 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 				}
 				if p.PreviewPath == "" && previewPath != "" {
 					p.PreviewPath = previewPath
+					updated = true
+				}
+				if p.BlurDataURL == "" && blurDataURL != "" {
+					p.BlurDataURL = blurDataURL
 					updated = true
 				}
 			}
@@ -299,6 +310,11 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			}
 		}
 
+		if cleaned := cleanCaptionText(p.Caption); cleaned != p.Caption {
+			p.Caption = cleaned
+			updated = true
+		}
+
 		if updated {
 			if err := ps.UpdatePhoto(&p); err != nil {
 				log.Printf("Warning: failed to backfill metadata/variants for %s: %v", p.Filename, err)
@@ -319,11 +335,12 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 		}
 
 		fullPath := filepath.Join(photosDir, entry.Name())
-		thumbPath, previewPath, err := service.GenerateVariants(fullPath, photosDir)
+		thumbPath, previewPath, blurDataURL, err := service.GenerateVariants(fullPath, photosDir)
 		if err != nil {
 			log.Printf("Warning: could not generate variants for %s: %v", entry.Name(), err)
 			thumbPath = ""
 			previewPath = ""
+			blurDataURL = ""
 		}
 
 		meta, err := service.ExtractMetadata(fullPath)
@@ -331,7 +348,7 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			log.Printf("Warning: could not extract metadata for %s: %v", entry.Name(), err)
 		}
 
-		caption := meta.Caption
+		caption := cleanCaptionText(meta.Caption)
 		if caption == "" {
 			name := entry.Name()
 			if idx := strings.Index(name, "_"); idx > 0 {
@@ -340,6 +357,7 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			caption = strings.TrimSuffix(name, filepath.Ext(name))
 			caption = strings.ReplaceAll(caption, "-", " ")
 			caption = strings.ReplaceAll(caption, "_", " ")
+			caption = cleanCaptionText(caption)
 		}
 
 		photo := &model.Photo{
@@ -347,6 +365,7 @@ func scanPhotos(ps *store.PhotoStore, dataDir string, photosDir string) {
 			Path:          relPath,
 			ThumbnailPath: thumbPath,
 			PreviewPath:   previewPath,
+			BlurDataURL:   blurDataURL,
 			Width:         meta.Width,
 			Height:        meta.Height,
 			Caption:       caption,

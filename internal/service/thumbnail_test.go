@@ -174,7 +174,7 @@ func TestGenerateVariantsCreatesThumbnailAndPreview(t *testing.T) {
 	srcPath := filepath.Join(photosDir, "hires.jpg")
 	saveJPEG(t, srcPath, createTestImage(3000, 2000))
 
-	relThumb, relPreview, err := GenerateVariants(srcPath, photosDir)
+	relThumb, relPreview, blurDataURL, err := GenerateVariants(srcPath, photosDir)
 	if err != nil {
 		t.Fatalf("GenerateVariants: %v", err)
 	}
@@ -183,6 +183,9 @@ func TestGenerateVariantsCreatesThumbnailAndPreview(t *testing.T) {
 	}
 	if relPreview != filepath.Join("photos", "previews", "hires.jpg") {
 		t.Errorf("unexpected relPreview: %q", relPreview)
+	}
+	if len(blurDataURL) < 30 || blurDataURL[:23] != "data:image/jpeg;base64," {
+		t.Errorf("expected JPEG data URI blur placeholder, got %q", blurDataURL)
 	}
 
 	f, err := os.Open(filepath.Join(photosDir, "previews", "hires.jpg"))

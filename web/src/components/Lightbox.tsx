@@ -5,6 +5,11 @@ function photoUrl(path: string) {
   return `/${path}`
 }
 
+function cleanCaption(caption?: string): string {
+  if (!caption) return ''
+  return caption.replace(/\s*\(\s*\d+\s+of\s+\d+\s*\)\s*$/i, '').trim()
+}
+
 function getStageFrameStyle(photo: Photo): React.CSSProperties | undefined {
   if (photo.width > 0 && photo.height > 0) {
     return {
@@ -452,8 +457,10 @@ export function Lightbox({
           }`}
         >
           <div key={photo.id} className="animate-lightbox-meta">
-            {photo.caption && (
-              <p className="text-sm font-medium text-white/95 sm:text-base">{photo.caption}</p>
+            {cleanCaption(photo.caption) && (
+              <p className="text-sm font-medium text-white/95 sm:text-base">
+                {cleanCaption(photo.caption)}
+              </p>
             )}
             {photo.description && (
               <p className="mt-1 text-xs text-white/80 sm:text-sm">{photo.description}</p>

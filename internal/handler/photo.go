@@ -310,12 +310,13 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate grid thumbnail (800px) and Lightbox preview (2048px) in a single decode
-	thumbPath, previewPath, err := service.GenerateVariants(savePath, photosDir)
+	// Generate grid thumbnail (800px), Lightbox preview (2048px), and tiny LQIP blur placeholder in one decode
+	thumbPath, previewPath, blurDataURL, err := service.GenerateVariants(savePath, photosDir)
 	if err != nil {
 		log.Printf("Failed to generate image variants: %v", err)
 		thumbPath = ""
 		previewPath = ""
+		blurDataURL = ""
 	}
 
 	// Auto-extract EXIF, IPTC, XMP, and image dimensions; allow explicit form overrides
@@ -336,6 +337,7 @@ func (h *PhotoHandler) UploadPhoto(w http.ResponseWriter, r *http.Request) {
 		Path:          filepath.Join("photos", filename),
 		ThumbnailPath: thumbPath,
 		PreviewPath:   previewPath,
+		BlurDataURL:   blurDataURL,
 		Width:         meta.Width,
 		Height:        meta.Height,
 		Caption:       override("caption", meta.Caption),

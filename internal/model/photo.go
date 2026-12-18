@@ -8,6 +8,7 @@ type Photo struct {
 	Path          string    `json:"path"`
 	ThumbnailPath string    `json:"thumbnail_path"`
 	PreviewPath   string    `json:"preview_path"`
+	BlurDataURL   string    `json:"blur_data_url"`
 	Width         int       `json:"width"`
 	Height        int       `json:"height"`
 	Caption       string    `json:"caption"`
