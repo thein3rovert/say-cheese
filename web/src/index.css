@@ -1,3 +1,24 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 @import "./tokens.css";
+
+@keyframes lightbox-frame-in {
+  from {
+    opacity: 0.45;
+    transform: scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-lightbox-frame {
+  animation: lightbox-frame-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-lightbox-frame {
+    animation: none;
+  }
+}
